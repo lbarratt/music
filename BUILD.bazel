@@ -1,0 +1,29 @@
+load("@rules_rs//rs:rust_library.bzl", "rust_library")
+load("@rules_rs//rs:rust_shared_library.bzl", "rust_shared_library")
+load("@rules_rs//rs:rust_test.bzl", "rust_test")
+
+rust_library(
+    name = "music_clip",
+    srcs = ["crates/clip/src/lib.rs"],
+    deps = ["@crates//midly"],
+)
+
+rust_test(
+    name = "clip_test",
+    size = "small",
+    crate = ":music_clip",
+)
+
+rust_shared_library(
+    name = "music_addon",
+    srcs = ["crates/addon/src/lib.rs"],
+    proc_macro_deps = ["@crates//napi-derive"],
+    deps = [":music_clip", "@crates//napi"],
+)
+
+genrule(
+    name = "clip_node",
+    srcs = [":music_addon"],
+    outs = ["clip.node"],
+    cmd = "cp $(location :music_addon) $@",
+)

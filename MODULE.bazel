@@ -1,0 +1,22 @@
+module(name = "music")
+
+bazel_dep(name = "rules_rs", version = "0.2.7")
+bazel_dep(name = "llvm", version = "0.8.25")
+
+toolchains = use_extension("@rules_rs//rs/toolchains:module_extension.bzl", "toolchains")
+toolchains.toolchain(edition = "2024", version = "1.95.0")
+use_repo(toolchains, "default_rust_toolchains")
+register_toolchains("@default_rust_toolchains//...", "@llvm//toolchain:all")
+
+crate = use_extension("@rules_rs//rs:extensions.bzl", "crate")
+
+crate.from_cargo(
+    name = "crates",
+    cargo_lock = "//:Cargo.lock",
+    cargo_toml = "//:Cargo.toml",
+    incompatible_no_root_alias_targets = True,
+    incompatible_no_root_crate_data = True,
+    platform_triples = ["aarch64-apple-darwin"],
+)
+
+use_repo(crate, "crates")

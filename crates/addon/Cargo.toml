@@ -1,0 +1,12 @@
+[package]
+name = "music_addon"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+music_clip = { path = "../clip" }
+napi.workspace = true
+napi-derive.workspace = true

@@ -1,0 +1,7 @@
+# Local transcriptions, audio and renders
+/local/
+/bazel-*
+/target/
+/extension/node_modules/
+/extension/dist/
+/extension/vendor/

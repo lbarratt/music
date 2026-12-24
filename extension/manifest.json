@@ -1,0 +1,7 @@
+{
+  "name": "Archie Placement",
+  "author": "Music Lab",
+  "version": "0.1.0",
+  "entry": "dist/extension.js",
+  "minimumApiVersion": "1.0.0"
+}
