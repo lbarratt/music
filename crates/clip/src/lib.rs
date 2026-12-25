@@ -49,6 +49,7 @@ pub fn decode(bytes: &[u8]) -> Result<Clip, &'static str> {
 
             TrackEventKind::Meta(MetaMessage::EndOfTrack) => {
                 ended = true;
+
                 continue;
             }
 

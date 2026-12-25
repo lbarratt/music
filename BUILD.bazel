@@ -1,3 +1,4 @@
+load("@rules_rs//rs:rust_binary.bzl", "rust_binary")
 load("@rules_rs//rs:rust_library.bzl", "rust_library")
 load("@rules_rs//rs:rust_shared_library.bzl", "rust_shared_library")
 load("@rules_rs//rs:rust_test.bzl", "rust_test")
@@ -18,7 +19,7 @@ rust_shared_library(
     name = "music_addon",
     srcs = ["crates/addon/src/lib.rs"],
     proc_macro_deps = ["@crates//napi-derive"],
-    deps = [":music_clip", "@crates//napi"],
+    deps = [":music_clip", ":music_live", "@crates//napi"],
 )
 
 genrule(
@@ -26,4 +27,36 @@ genrule(
     srcs = [":music_addon"],
     outs = ["clip.node"],
     cmd = "cp $(location :music_addon) $@",
+)
+
+rust_library(
+    name = "music_live",
+    srcs = glob(["crates/live/src/*.rs"], exclude = ["crates/live/src/main.rs"]),
+    crate_root = "crates/live/src/lib.rs",
+    deps = [":music_clip", ":music_timbre", "@crates//hound", "@crates//serde_json"],
+)
+
+rust_test(
+    name = "live_test",
+    size = "small",
+    crate = ":music_live",
+)
+
+rust_library(
+    name = "music_timbre",
+    srcs = glob(["crates/timbre/src/*.rs"]),
+    crate_root = "crates/timbre/src/lib.rs",
+    deps = [":music_clip", "@crates//rustfft", "@crates//serde"],
+)
+
+rust_test(
+    name = "timbre_test",
+    size = "small",
+    crate = ":music_timbre",
+)
+
+rust_binary(
+    name = "archie",
+    srcs = ["crates/live/src/main.rs"],
+    deps = [":music_live", "@crates//clap"],
 )

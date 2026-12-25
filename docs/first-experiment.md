@@ -1,6 +1,6 @@
 # Can we cut MIDI cleanup time?
 
-**Status** First [Archie bass transcription](memories/bass-review.md) prepared from audio. The listening comparison and timed NeuralNote benchmark remain open.
+**Status** Luke confirmed the notes and timing of the [Archie bass transcription](memories/bass-review.md) against the source. The timed NeuralNote benchmark remains open.
 
 The current workflow starts with Live's stem separation, then NeuralNote tuning, manual MIDI cleanup, synth and Drum Rack reconstruction, and repeated mix revisions. Test one expensive step before investing in a general Live integration.
 

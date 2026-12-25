@@ -1,6 +1,45 @@
-//! Narrow Node-API adapter. All timing arithmetic stays in ticks until this boundary.
-use napi::bindgen_prelude::Buffer;
+//! Node-API adapter for MIDI decoding and asynchronous Max capture.
+use napi::bindgen_prelude::{AsyncTask, Buffer};
 use napi_derive::napi;
+use std::path::PathBuf;
+
+pub struct Capture {
+    workspace: PathBuf,
+    score: bool,
+}
+
+// Waiting for Max and comparing the take must leave the SDK event loop free.
+impl napi::Task for Capture {
+    type Output = String;
+    type JsValue = String;
+
+    fn compute(&mut self) -> napi::Result<String> {
+        let reference = self.workspace.join("local/archie/operator-224807.wav");
+
+        music_live::capture::record(&self.workspace, &reference)
+            .and_then(|take| {
+                if self.score {
+                    music_live::timbre::score_take(&self.workspace, take)
+                } else {
+                    Ok(take)
+                }
+            })
+            .map(|report| report.to_string())
+            .map_err(|error| napi::Error::from_reason(error.to_string()))
+    }
+
+    fn resolve(&mut self, _: napi::Env, report: String) -> napi::Result<String> {
+        Ok(report)
+    }
+}
+
+#[napi]
+pub fn capture_operator(workspace: String, score: Option<bool>) -> AsyncTask<Capture> {
+    AsyncTask::new(Capture {
+        workspace: workspace.into(),
+        score: score.unwrap_or(false),
+    })
+}
 
 #[napi(object)]
 pub struct LiveNote {

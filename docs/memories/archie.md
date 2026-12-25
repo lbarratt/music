@@ -26,4 +26,8 @@ Bars 17–222 combined scored highest near 174.025 BPM. These measurements inclu
 
 ## Next session
 
+The [first patch comparison](patch-comparison.md) found excess release energy in both patches. Keep the approved timing fixed. Try a shorter oscillator A release before another waveform search.
+
+Luke confirmed the 19 notes and timing. Use [Archie Capture](unattended-capture.md) to record Operator from the CLI. It is a separate Set in the lab project, copied before the latest listening-session save. Its top-level tracks are deliberately muted. Keep the [native bounce and aligned reference](audio-capture.md) for regression checks.
+
 The [Live Beta experiment](live-beta.md) placed the candidate in the isolated lab copy at 66.3.1. The original stable Set remains separate. The lab copy was taken before the last stable save. The raw MIDI remains a local file. Start with the [bass review](bass-review.md) for listening decisions. Keep 82.3.1 onward as a contrasting passage with active drums. Its signal and pitch pattern were inspected during selection, so use a fresh passage for a blind benchmark. See [tooling decisions](tooling.md) before changing the environment.

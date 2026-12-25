@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "tsc --noEmit && esbuild src/extension.ts --platform=node --bundle --format=cjs --outfile=dist/extension.js && cp -f ../bazel-bin/clip.node dist/clip.node",
-    "test": "node --test test/*.test.cjs",
+    "test": "node --test test/*.test.mts",
     "host": "ARCHIE_ROOT=\"$PWD/../local\" ableton-extensions-cli run . --live \"${EXTENSION_HOST_PATH:-/Applications/Ableton Live 12 Beta.app}\" --verbose",
     "package": "ableton-extensions-cli package . -o ../local/archie-placement.ablx --include dist/clip.node"
   },

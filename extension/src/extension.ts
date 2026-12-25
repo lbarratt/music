@@ -1,5 +1,6 @@
 import {
   AudioClip,
+  AudioTrack,
   initialize,
   MidiClip,
   MidiTrack,
@@ -9,11 +10,15 @@ import {
   type Song,
 } from "@ableton-extensions/sdk";
 
-import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { constants, copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, join, resolve } from "node:path";
+import { probe, sweep } from "./operator.mts";
 
 type ClipData = { duration: number; notes: NoteDescription[] };
-type Addon = { decodeClip(bytes: Buffer): ClipData };
+type Addon = {
+  decodeClip(bytes: Buffer): ClipData;
+  captureOperator(workspace: string, score?: boolean): Promise<string>;
+};
 type Context = ExtensionContext<"1.0.0">;
 
 const destination = "Archie Bass Candidate";
@@ -35,7 +40,8 @@ function checkLab(song: Song<"1.0.0">, root: string) {
     const file = join(stems, "Archie [2026-12-24 205437] (" + name + ").wav");
 
     if (matches.length !== 1 || clips?.length !== 1 || !(source instanceof AudioClip)
-        || source.filePath !== file || source.startTime !== 0 || source.warping) {
+        || source.filePath !== file || source.startTime !== 0 || source.startMarker !== 0
+        || source.warping || source.looping) {
       throw new Error("Expected the original unwarped lab copy of " + name);
     }
   }
@@ -82,7 +88,7 @@ function verify(song: Song<"1.0.0">, data: ClipData) {
     }
   }
 
-  console.log("Verified", JSON.stringify({
+  return {
     start: clip.startTime,
     end: clip.endTime,
     notes: actual.length,
@@ -90,10 +96,93 @@ function verify(song: Song<"1.0.0">, data: ClipData) {
     maxErrorTicks: maxError * 960,
     devices: track.devices.map(device => device.name),
     muted: track.mute,
-  }));
+  };
 }
 
-async function run(api: Context, root: string, data: ClipData, action: string) {
+async function render(api: Context, root: string, duration: number, target: "bass" | "bounce") {
+  const storage = api.environment.storageDirectory;
+  const bounce = target === "bounce";
+  const name = bounce ? destination + " (Bounce)" : "Bass Archie";
+  const matches = api.application.song.tracks.filter(track => track.name === name);
+  const track = matches[0];
+
+  if (!storage || resolve(storage) !== resolve(root, "archie")) {
+    throw new Error("Use the Archie CLI to set the SDK storage directory");
+  }
+
+  if (matches.length !== 1 || !(track instanceof AudioTrack)) {
+    const hint = bounce ? ". Select the candidate clip and use Bounce to New Track." : "";
+
+    throw new Error("Expected one audio track named " + name + hint);
+  }
+
+  const clip = track.arrangementClips[0];
+  const end = start + duration;
+
+  if (track.arrangementClips.length !== 1 || !(clip instanceof AudioClip) || clip.muted
+      || clip.startTime > start || clip.endTime < end - tolerance) {
+    throw new Error("Expected a single active audio clip covering the candidate range");
+  }
+
+  if (bounce && (clip.startTime !== start || !clip.filePath
+      || !basename(clip.filePath).startsWith("Bounce " + destination + " [")
+      || dirname(clip.filePath) !== resolve(root, "Archie Lab Project/Samples/Processed/Bounce"))) {
+    throw new Error("Expected the candidate bounce at 66.3.1 in the lab project");
+  }
+
+  const source = clip.filePath;
+  const startMarker = clip.startMarker;
+  const warping = clip.warping;
+
+  const file = await api.resources.renderPreFxAudio(track, start, end);
+  const path = join(storage, target + "-" + Date.now() + extname(file));
+
+  copyFileSync(file, path, constants.COPYFILE_EXCL);
+
+  return { name, start, end, source, startMarker, warping, path };
+}
+
+function operator(song: Song<"1.0.0">, data: ClipData) {
+  verify(song, data);
+
+  const track = song.tracks.find(item => item.name === destination)!;
+  const devices = track.devices;
+
+  if (devices[0]?.name !== "Operator" || devices.length !== 2 || devices[1]?.name !== "Archie Capture") {
+    throw new Error("Expected Operator followed by Archie Capture");
+  }
+
+  return devices[0];
+}
+
+async function inventory(api: Context, root: string, data: ClipData) {
+  const storage = api.environment.storageDirectory;
+
+  if (!storage || resolve(storage) !== resolve(root, "archie")) {
+    throw new Error("Run archie operator list from the repository root");
+  }
+
+  const device = operator(api.application.song, data);
+  const parameters = await Promise.all(device.parameters.map(async (parameter, index) => ({
+    index,
+    name: parameter.name,
+    min: parameter.min,
+    max: parameter.max,
+    quantized: parameter.isQuantized,
+    defaultValue: parameter.defaultValue,
+    items: parameter.isQuantized ? parameter.valueItems : [],
+    value: await parameter.getValue(),
+  })));
+
+  const path = join(storage, "operator-" + Date.now() + ".json");
+  const snapshot = { track: destination, device: device.name, parameters };
+
+  writeFileSync(path, JSON.stringify(snapshot, null, 2) + "\n", { flag: "wx" });
+
+  return { path, count: parameters.length };
+}
+
+async function run(api: Context, root: string, data: ClipData, action: string, addon: Addon) {
   const song = api.application.song;
 
   checkLab(song, root);
@@ -102,10 +191,44 @@ async function run(api: Context, root: string, data: ClipData, action: string) {
     throw new Error("Unexpected Archie MIDI input");
   }
 
-  console.log("Lab", song.tempo, JSON.stringify(song.tracks.map(track => track.name)));
-
   if (action === "inspect") {
-    return;
+    return { tempo: song.tempo, tracks: song.tracks.map(track => track.name) };
+  }
+
+  if (action === "operator-list") {
+    return inventory(api, root, data);
+  }
+
+  if (action === "operator-probe" || action === "operator-sweep") {
+    const device = operator(song, data);
+
+    const capture = async (score = false) => {
+      const report = await addon.captureOperator(resolve(root, ".."), score);
+
+      return JSON.parse(report);
+    };
+
+    if (action === "operator-probe") {
+      return probe(device.parameters, capture);
+    }
+
+    const prefix = join(root, "archie", "release-" + Date.now());
+    const log = (file: string, data: unknown) => {
+      writeFileSync(file, JSON.stringify(data) + "\n", { flag: "wx" });
+    };
+
+    const report = await sweep(device.parameters, capture, take => {
+      log(prefix + "-" + take.value + ".json", take);
+    });
+
+    const path = prefix + ".json";
+    log(path, report);
+
+    return { path, checked: report.checked, best: report.changed.best.value, restored: report.restored.identical };
+  }
+
+  if (action === "render-bass" || action === "render-bounce") {
+    return render(api, root, data.duration, action === "render-bounce" ? "bounce" : "bass");
   }
 
   const exists = song.tracks.some(track => track.name === destination);
@@ -133,7 +256,7 @@ async function run(api: Context, root: string, data: ClipData, action: string) {
     }
   }
 
-  verify(api.application.song, data);
+  return verify(api.application.song, data);
 }
 
 export function activate(activation: ActivationContext) {
@@ -145,18 +268,18 @@ export function activate(activation: ActivationContext) {
   const root = process.env.ARCHIE_ROOT;
   const action = process.env.ARCHIE_ACTION ?? "inspect";
 
-  if (!root || !["inspect", "place", "verify"].includes(action)) {
+  const actions = ["inspect", "place", "verify", "render-bass", "render-bounce", "operator-list", "operator-probe", "operator-sweep"];
+
+  if (!root || !actions.includes(action)) {
     return;
   }
 
-  const bytes = readFileSync(resolve(root, "archie/bass-candidate.mid"));
-  const data = addon.decodeClip(bytes);
-
   api.commands.registerCommand("archie.run", async () => {
     try {
-      await run(api, root, data, action);
+      const bytes = readFileSync(resolve(root, "archie/bass-candidate.mid"));
+      const result = await run(api, root, addon.decodeClip(bytes), action, addon);
 
-      console.log("Archie complete", action);
+      console.log("Archie complete " + JSON.stringify({ action, ...result }));
     } catch (error) {
       console.error("Archie failed", String(error));
     }

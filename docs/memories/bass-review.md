@@ -11,9 +11,11 @@ The [Live Beta copy](live-beta.md) already contains the candidate at **66.3.1** 
 | `local/archie/bass-raw.mid` | 142 events from the frame-by-frame pitch estimate |
 | `local/archie/bass-candidate.mid` | 19 manually reviewed pitch regions with original gaps and measured timing |
 
-The main comparison spans eight bars to 74.3.1. A final beat carries the last note's release through to 74.4.1 (101.724138 s). Both files are format 0, 960 PPQ, 33 beats, with constant velocity 100 for a controlled comparison. No expression or pitch bends were inferred. macOS AudioToolbox parsed both, confirmed the expected event counts and found positive durations and no overlapping notes. First note onset is 26 ms after clip start. Listening validation remains open.
+The main comparison spans eight bars to 74.3.1. A final beat allows for release through 74.4.1 (101.724138 s). Both files are format 0, 960 PPQ, 33 beats, with constant velocity 100 for a controlled comparison. No expression or pitch bends were inferred. macOS AudioToolbox parsed both, confirmed the expected event counts and found positive durations and no overlapping notes. First note onset is 26 ms after clip start.
 
-## Review queue
+## Listening decision
+
+Luke listened in Live and confirmed the candidate notes and timing align with the source. Hold the 19 notes fixed for [sound matching](audio-capture.md). The following were uncertainties during transcription. Revisit them only if new listening evidence warrants it.
 
 Times are absolute seconds in the original WAV. MIDI numbers avoid differences in octave labels.
 

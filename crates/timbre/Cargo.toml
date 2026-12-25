@@ -1,0 +1,9 @@
+[package]
+name = "music_timbre"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+music_clip = { path = "../clip" }
+rustfft.workspace = true
+serde.workspace = true
