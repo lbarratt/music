@@ -1,4 +1,6 @@
 //! Lossless tick positions for single-channel, notes-only SMF clips.
+pub mod beats;
+
 use midly::{Format, MetaMessage, MidiMessage, Smf, Timing, TrackEventKind};
 
 #[derive(Debug, PartialEq)]

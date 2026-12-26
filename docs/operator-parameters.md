@@ -2,7 +2,7 @@
 
 Live 12.4.25b4 returned 195 unique names through the Extensions SDK. Of these, 53 expose named choices and 142 report `isQuantized = false`. This snapshot describes the instrument used in the [waveform test](memories/operator.md). Read the current instance again before making edits.
 
-Indices are zero-based. Values use the SDK’s internal scale and are rounded here to six significant figures. The current value and SDK default can differ. Choices are in index order starting at zero. The four Fix On names end in a space, marked below with ␠. Use `./bazel-bin/archie operator list` for exact strings, short labels and full precision.
+Indices are zero-based. Values use the SDK’s internal scale and are rounded here to six significant figures. The current value and SDK default can differ. Choices are in index order starting at zero. The four Fix On names end in a space, marked below with ␠. Use `bazel run //:music -- operator list` for exact strings, short labels and full precision.
 
 ## Global controls
 

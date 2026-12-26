@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    "module": "NodeNext",
+    "module": "Preserve",
     "allowImportingTsExtensions": true,
     "target": "ES2023",
     "strict": true,

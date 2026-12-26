@@ -1,4 +1,5 @@
 import type { DeviceParameter } from "@ableton-extensions/sdk";
+import type { Addon, LabSettings } from "./addon.mts";
 
 type Parameter = Pick<DeviceParameter<"1.0.0">, "name" | "min" | "valueItems" | "getValue" | "setValue">;
 type Take = { identical: boolean; raw: string; aligned: string };
@@ -103,25 +104,12 @@ export async function probe(parameters: Parameter[], capture: () => Promise<Take
 type Scored = Take & { metrics: { release_mae_db: number } };
 type Trial = Scored & { value: number; round: number };
 
-function best(trials: Trial[]) {
-  return trials.reduce((a, b) => a.metrics.release_mae_db <= b.metrics.release_mae_db ? a : b);
-}
-
-function refine(trials: Trial[]) {
-  const sorted = trials.map(take => take.value).sort((a, b) => a - b);
-  const center = best(trials).value;
-  const index = sorted.indexOf(center);
-
-  return [sorted[index - 1], sorted[index + 1]]
-    .filter(neighbour => neighbour !== undefined)
-    .map(neighbour => (center + neighbour) / 2);
-}
-
 // Search the shorter side of this patch's release. Keep the SDK's actual
 // floating-point readings so the reported values can be written back.
 export async function sweep(
   parameters: Parameter[],
   capture: (score?: boolean) => Promise<Take>,
+  refine: Addon["refine"],
   checkpoint: (take: Trial) => void,
 ) {
   const matches = parameters.filter(p => p.name === "Ae Release");
@@ -141,10 +129,11 @@ export async function sweep(
       throw new Error("Unexpected starting release");
     }
 
+    let targets = [original, 0.45, 0.35, 0.25, 0.15, 0.05, 0];
+    let best = 0;
+
     try {
       for (let round = 0; round <= 2; round++) {
-        const targets = round === 0 ? [original, 0.45, 0.35, 0.25, 0.15, 0.05, 0] : refine(trials);
-
         for (const target of targets) {
           if (target !== expected[index]) {
             await release.setValue(target);
@@ -171,12 +160,95 @@ export async function sweep(
           checkpoint(trial);
           trials.push(trial);
         }
+
+        const observations = trials.map(t => ({ value: t.value, loss: t.metrics.release_mae_db }));
+
+        ({ best, targets } = refine(observations));
       }
 
-      return { original, trials, best: best(trials) };
+      return { original, trials, best: trials[best]! };
     } finally {
       await release.setValue(original);
       expected[index] = original;
+    }
+  });
+}
+
+type WaveTake = Take & { waveform: string; release: number };
+
+export async function waves(
+  parameters: Parameter[],
+  capture: () => Promise<Take>,
+  { waveforms, waveRelease }: LabSettings,
+  checkpoint: (take: WaveTake) => void,
+) {
+  const releases = parameters.filter(p => p.name === "Ae Release");
+  const release = releases[0];
+  const wave = parameters.find(p => p.name === "Osc-A Wave");
+
+  if (!wave || releases.length !== 1 || !release || release.min !== 0) {
+    throw new Error("Expected Osc-A Wave and one normalised Ae Release");
+  }
+
+  const choices = waveforms.map(waveform => {
+    const index = wave.valueItems.findIndex(item => item.name === waveform);
+
+    if (index < 0) {
+      throw new Error("Unavailable waveform " + waveform);
+    }
+
+    return { waveform, value: wave.min + index };
+  });
+
+  const wi = parameters.indexOf(wave);
+  const ri = parameters.indexOf(release);
+
+  return withSaw(parameters, capture, async expected => {
+    const original = expected[ri]!;
+    const control = expected[wi]!;
+    const trials: WaveTake[] = [];
+
+    try {
+      await release.setValue(waveRelease);
+      const held = await release.getValue();
+
+      if (!Number.isFinite(held) || Math.abs(held - waveRelease) > 0.00001) {
+        throw new Error("Unexpected release " + held);
+      }
+
+      expected[ri] = held;
+
+      for (const { waveform, value } of choices) {
+        if (expected[wi] !== value) {
+          await wave.setValue(value);
+          expected[wi] = value;
+        }
+
+        checkValues(parameters, expected, await values(parameters));
+
+        const take = await capture();
+
+        checkValues(parameters, expected, await values(parameters));
+
+        if (take.identical) {
+          throw new Error(waveform + " unexpectedly matches Sine " + take.raw);
+        }
+
+        const trial = { ...take, waveform, release: held };
+        checkpoint(trial);
+        trials.push(trial);
+      }
+
+      return { original, trials };
+    } finally {
+      // The outer guard restores Sine even if either restoration fails.
+      try {
+        await wave.setValue(control);
+        expected[wi] = control;
+      } finally {
+        await release.setValue(original);
+        expected[ri] = original;
+      }
     }
   });
 }

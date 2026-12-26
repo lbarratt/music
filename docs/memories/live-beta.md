@@ -1,5 +1,9 @@
 # Live Beta integration
 
+## Light +18 audition
+
+For a stopped Light +18 lab copy, use the same SDK host setup below. `music live serum-list` checks the Pulse notes and inventories the Serum device. `music live serum-reference` and `music live serum-patch` select one bass via the track activators. The [verified runtime results](performance-replay.md) explain why an asynchronous readback matters before shutdown.
+
 ## First successful run
 
 Live 12.4.25b4 on Apple Silicon loaded the Bazel-built napi-rs addon from a TypeScript extension through the official Extensions SDK 1.0.0-beta.2 developer CLI. The addon also ran under plain Node 24.14.1. Beta's own executable reported Node 24.22.1 and Node-API 10. The addon targets Node-API 8.
@@ -18,8 +22,8 @@ The native targets use Bazel 9.4.0, rules_rs 0.2.7 and LLVM 0.8.25. Cargo manife
 Run from the repo root with Bazel 9.4.0 and Node 24.14.1 or later. On this Mac an ignored copy of Bazel is at `local/tools/bazel-9.4.0-darwin-arm64`, and Node is at `local/tools/node-v24.14.1-darwin-arm64/bin/node`. The default mise npm wrapper may reselect Node 22. Use the Node 24 executable with npm-cli.js directly if needed. Keep the SDK archives, MIDI, samples and builds out of Git.
 
 ```sh
-bazel build //:clip_node //:archie
-bazel test //:clip_test //:live_test
+bazel build //:clip_node //:music
+bazel test //:clip_test //:live_test //:timbre_test
 
 sdk="$HOME/workspace/extensions-sdk-1.0.0-beta.2"
 mkdir -p extension/vendor
@@ -42,18 +46,19 @@ The steps below describe SDK placement in Archie Lab. For the [Operator experime
 3. From the repository root, run one command at a time. The Rust CLI uses Beta's bundled Node to run the SDK developer CLI. It checks the extension's response and stops that host automatically. Use `--json` before the command for scripts. See [audio capture](audio-capture.md) for the render commands.
 
 ```sh
-./bazel-bin/archie inspect
-./bazel-bin/archie --json verify
-./bazel-bin/archie place
+bazel run //:music -- live inspect
+bazel run //:music -- --json live verify
+bazel run //:music -- live place
 ```
 
-Inspect reports the tempo and tracks. Verify checks the existing candidate. Place creates a new track only when the named destination is absent. Each action checks the tempo, named unwarped stems and exact local paths. These checks do not distinguish different Sets referencing the same lab files. Check the window path first. The extension does not save or start playback. Restore Developer Mode after testing.
+`music live inspect` reports the tempo and tracks. `music live verify` checks the existing candidate. `music live place` creates a new track only when the named destination is absent. Each action checks the tempo, named unwarped stems and exact local paths. These checks do not distinguish different Sets referencing the same lab files. Check the window path first. The extension does not save or start playback. Restore Developer Mode after testing.
 
 For raw host diagnostics, use `npm run host` from `extension/` and stop it with Ctrl-C. The Rust library matches the manifest name and action in verbose SDK logs. Update the parser and its tests if the host log format changes. On a timeout, inspect the Set before retrying an edit.
 
 ## Boundaries
 
 - The Rust reader accepts format 0, one channel and metrical timing. It uses the host tempo, retains leading and trailing silence, and rejects overlapping instances of the same pitch, expression, controllers and incomplete notes.
+- The [Rust clip library](../../crates/clip/src/beats.rs) maps ticks to beats and verifies the notes reported by Live. Start and duration errors must each be less than half a tick at the source PPQ. Pitch, velocity and mute state must match. Keep the [TypeScript addon types](../../extension/src/addon.mts) aligned with the [Rust adapter](../../crates/addon/src/lib.rs). Rebuild the addon and extension together.
 - The host supports setTimeout. The global setImmediate was unavailable. The dev command runs once after activation. No persistent service or external port is needed.
 - The SDK groups synchronous edits with withinTransaction. Awaited steps span multiple undo entries. A failed placement can leave a partial new track. Inspect it before retrying. The extension never clears an existing track.
 - The current SDK supports native device insertion and pre-FX rendering on audio tracks. [Operator capture](audio-capture.md) uses a temporary bounce in the Live UI. Direct Serum insertion and continuous control remain separate questions. See [integration alternatives](../live-integration.md).

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { test } from "node:test";
-import { probe, sweep } from "../src/operator.mts";
+import type { Addon } from "../src/addon.mts";
+import { probe, sweep, waves } from "../src/operator.mts";
+
+const { refine, labSettings }: Addon = createRequire(import.meta.url)("../dist/clip.node");
 
 function oscillator() {
   let current = 0;
@@ -73,7 +77,7 @@ test("the release sweep brackets its best result twice and restores both values"
     ...take,
     identical: !score,
     metrics: { release_mae_db: Math.abs(await release.getValue() - 0.318) },
-  }), () => {});
+  }), refine, () => {});
 
   assert.equal(report.changed.trials.length, 11);
   assert.ok(Math.abs(report.changed.best.value - 0.325) < 1e-6);
@@ -89,7 +93,7 @@ test("a failed sweep checkpoint restores release and waveform", async () => {
     ...take,
     identical: !score,
     metrics: { release_mae_db: 10 },
-  }), trial => {
+  }), refine, trial => {
     if (trial.value < 0.5) {
       throw new Error("Disk full");
     }
@@ -97,4 +101,36 @@ test("a failed sweep checkpoint restores release and waveform", async () => {
 
   assert.equal(await release.getValue(), 0.54);
   assert.equal(await wave.getValue(), 0);
+});
+
+test("waveform sweep fixes release, checks named choices and returns to the initial patch", async () => {
+  const { wave, release } = controls();
+
+  await release.setValue(0.54);
+
+  await assert.rejects(waves([wave, release], async () => take, labSettings(), () => {}), /Unavailable/);
+
+  wave.valueItems.push(...["Saw D", "Saw 32", "Saw 16", "Saw 8"].map(name => ({ name, shortName: name })));
+
+  const capture = async () => {
+    const identical = await wave.getValue() === 0;
+
+    assert.equal(await release.getValue(), identical ? 0.54 : 0.425);
+
+    return { ...take, identical };
+  };
+
+  const report = await waves([wave, release], capture, labSettings(), () => {});
+
+  assert.deepEqual(report.changed.trials.map(t => t.waveform), ["Saw 3", "Saw 8", "Saw 16", "Saw 32", "Saw D"]);
+  assert.equal(report.restored.identical, true);
+
+  await assert.rejects(waves([wave, release], capture, labSettings(), t => {
+    if (t.waveform === "Saw 16") {
+      throw new Error("Checkpoint failed");
+    }
+  }), /Checkpoint failed/);
+
+  assert.equal(await wave.getValue(), 0);
+  assert.equal(await release.getValue(), 0.54);
 });

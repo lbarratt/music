@@ -17,25 +17,25 @@ Try 2.47 and 3.85 seconds for endings, then the held note from 0.37 to 1.42 seco
 
 ## Repeat in the capture copy
 
-Use the [SDK build](live-beta.md), [Max capture precautions](unattended-capture.md) and [Operator recovery instructions](operator.md). Start in the saved Sine state with the approved MIDI, 174 BPM, stopped transport, top-level tracks muted and Developer Mode enabled temporarily. Keep the SDK host and Live running for about three minutes.
+Use the [SDK build](../live-beta.md), [Max capture precautions](../unattended-capture.md) and [Operator recovery instructions](../operator.md). Start in the saved Sine state with the approved MIDI, 174 BPM, stopped transport, top-level tracks muted and Developer Mode enabled temporarily. Keep the SDK host and Live running for about three minutes.
 
 ```sh
-local/tools/bazel-9.4.0-darwin-arm64 build -c opt //:archie //:clip_node
+local/tools/bazel-9.4.0-darwin-arm64 build -c opt //:music //:clip_node
 (cd extension && npm run build && npm test)
-./bazel-bin/archie status
-./bazel-bin/archie operator list
-./bazel-bin/archie --json operator sweep
-./bazel-bin/archie operator list
-./bazel-bin/archie status
+bazel run -c opt //:music -- max status
+bazel run -c opt //:music -- operator list
+bazel run -c opt //:music -- --json operator sweep
+bazel run -c opt //:music -- operator list
+bazel run -c opt //:music -- max status
 ```
 
-Compare the two inventory files with `cmp`. Restore any temporary mutes and Developer Mode. The CLI writes a JSON checkpoint per trial and a final report, including raw and aligned paths. The TypeScript SDK session owns the writes, readbacks, refinement and nested restoration. The Rust worker captures and scores against the same inputs as [archie timbre](patch-comparison.md). The command does not save the Set or create the audition page. A crash or host termination can interrupt restoration. Inspect before saving or retrying.
+Compare the two inventory files with `cmp`. Restore any temporary mutes and Developer Mode. The CLI writes a JSON checkpoint per trial and a final report, including raw and aligned paths. The TypeScript SDK session owns device writes, readbacks and nested restoration. The Rust worker captures and scores against the same inputs as [music experiment timbre](patch-comparison.md). The command does not save the Set or create the audition page. A crash or host termination can interrupt restoration. Inspect before saving or retrying.
 
 In this run the separate inventories `operator-1798156650089.json` and `operator-1798156815082.json` in `local/archie/` matched byte for byte. All 195 values were checked. Initial and restored Sine matched the native bounce exactly across 553,757 stereo frames. Playback stopped at beat 280.351456 with insert marker 0. The source group was reactivated and Developer Mode switched off. The lab copy may show unsaved edits.
 
 ## Search results
 
-Report in `local/archie/release-1798156651881.json`. Seven starting values cover the shorter side of the original release. Each refinement bisects the intervals immediately adjacent to the best measured value. This searches normalised SDK units. No conversion to milliseconds has been calibrated.
+Report in `local/archie/release-1798156651881.json`. Seven starting values cover the shorter side of the original release. The [Rust refinement routine](../../../crates/timbre/src/search.rs) accepts all measured values and losses so far, selects the first minimum and bisects the intervals immediately adjacent to it. This experiment uses release error in dB as the loss and normalised SDK units as the search variable. No conversion to milliseconds has been calibrated.
 
 | Round | Ae Release | Median tail dB | Paired error dB | Whole envelope error dB |
 | --- | ---: | ---: | ---: | ---: |
@@ -55,7 +55,7 @@ The winning readback was 0.42499998211860657. For 14 gaps of at least 100 ms, co
 
 ## Eighth-note motion
 
-Run `./bazel-bin/archie --json timbre local/archie/release-audition/B-tail-match.wav`. The [Rust analysis](../../crates/timbre/src/modulation.rs) returns reference_pulses and patch_pulses. Trim 80 ms from each end and require one beat of remaining duration. Notes 2, 5, 7, 9, 11, 14, 16 and 18 qualify. Fit an offset, linear trend, sine and cosine per note and rate. This excludes rhythmic rests and retriggered attacks.
+Run `bazel run -c opt //:music -- --json experiment timbre local/archie/release-audition/B-tail-match.wav`. The [Rust analysis](../../../crates/timbre/src/modulation.rs) returns reference_pulses and patch_pulses. Trim 80 ms from each end and require one beat of remaining duration. Notes 2, 5, 7, 9, 11, 14, 16 and 18 qualify. Fit an offset, linear trend, sine and cosine per note and rate. This excludes rhythmic rests and retriggered attacks.
 
 Use 80 ms Hann RMS for overall level, and 100 ms Hann windows with 16,384-point FFTs for harmonic power within ±15 Hz of each MIDI partial. Both hop by 10 ms. Divide second and third harmonic power by fundamental power in dB to isolate changes in balance. Skip weak partials below −40 dB relative to the fundamental across the note. Leakage, pitch movement and other sources can still bias these estimates.
 

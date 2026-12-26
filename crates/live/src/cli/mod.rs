@@ -1,0 +1,651 @@
+pub mod set;
+
+use clap::{Subcommand, ValueEnum};
+use music_live::{Action, capture, comparison};
+use music_performance::Performance;
+use serde_json::Value;
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
+
+#[derive(Subcommand)]
+pub enum Live {
+    /// List Archie Lab tracks via the Extensions SDK.
+    Inspect,
+
+    /// Inspect Serum 2's SDK parameters on the checked Light +18 audition Set.
+    SerumList,
+
+    /// Select the Serum bass in the checked audition Set.
+    SerumPatch,
+
+    /// Select the reference bass in the checked audition Set.
+    SerumReference,
+
+    /// Check the candidate MIDI against Live.
+    Verify,
+
+    /// Place the muted candidate if absent, then verify.
+    Place,
+
+    /// Render an existing audio track from 66.3.1 to 74.4.1 via the SDK.
+    Render { target: Target },
+}
+
+#[derive(Clone, ValueEnum)]
+pub enum Target {
+    Bass,
+    Bounce,
+}
+
+impl Live {
+    pub fn action(self) -> Action {
+        match self {
+            Self::Inspect => Action::Inspect,
+            Self::SerumList => Action::SerumList,
+            Self::SerumPatch => Action::SerumPatch,
+            Self::SerumReference => Action::SerumReference,
+            Self::Verify => Action::Verify,
+            Self::Place => Action::Place,
+
+            Self::Render { target } => match target {
+                Target::Bass => Action::RenderBass,
+                Target::Bounce => Action::RenderBounce,
+            },
+        }
+    }
+}
+
+#[derive(Subcommand)]
+pub enum Max {
+    /// Build the Max audio effect for this checkout.
+    Device,
+
+    /// Check the Max device and transport without starting playback.
+    Status,
+
+    /// Record Operator in the muted capture Set and compare the aligned take.
+    Capture {
+        /// Offline Operator WAV, defaults to the lab's native float bounce.
+        #[arg(long)]
+        reference: Option<PathBuf>,
+    },
+
+    /// Compare a recorded take with a bounce without touching Live.
+    Compare {
+        raw: PathBuf,
+
+        /// Offline Operator WAV, defaults to the lab's native float bounce.
+        #[arg(long)]
+        reference: Option<PathBuf>,
+    },
+}
+
+impl Max {
+    pub fn run(self, workspace: &Path, live: &Path) -> io::Result<Value> {
+        let baseline = || {
+            workspace
+                .join("local/archie")
+                .join(music_live::lab::BASELINE)
+        };
+
+        match self {
+            Self::Device => capture::device(workspace, live),
+            Self::Status => capture::status(workspace),
+
+            Self::Capture { reference } => {
+                capture::record(workspace, &reference.unwrap_or_else(baseline))
+            }
+
+            Self::Compare { raw, reference } => {
+                comparison::compare(&raw, &reference.unwrap_or_else(baseline), None)
+            }
+        }
+    }
+}
+
+fn parse_edit(input: &str) -> Result<(String, f64), String> {
+    let (selector, value) = input
+        .rsplit_once('=')
+        .ok_or("expected NAME_OR_ID=NORMALIZED")?;
+
+    if selector.trim().is_empty() {
+        return Err("missing VST3 parameter name or ID".into());
+    }
+
+    let value = value
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| (0.0..=1.0).contains(v))
+        .ok_or("expected a normalized value between 0 and 1")?;
+
+    Ok((selector.trim().into(), value))
+}
+
+#[derive(Subcommand)]
+pub enum Synth {
+    /// List the loaded VST3 controller's parameter IDs, flags and current values.
+    Parameters {
+        performance: PathBuf,
+
+        /// Override the configured preset.
+        #[arg(long)]
+        load: Option<PathBuf>,
+
+        /// Search titles, short titles and decimal IDs.
+        #[arg(long)]
+        filter: Option<String>,
+
+        /// Write the inventory to a new JSON file.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+
+    /// Probe each eligible control in isolation and measure recall and audio changes.
+    Probe {
+        performance: PathBuf,
+
+        /// New directory for the measurements. No trial audio is written.
+        output: PathBuf,
+
+        #[arg(long)]
+        load: Option<PathBuf>,
+
+        /// Limit the probe to matching names or one numeric ID.
+        #[arg(long)]
+        filter: Option<String>,
+    },
+
+    /// Render a trusted VST3 performance and check recall in a fresh instance.
+    Render {
+        /// JSON file with MIDI, tempo, instrument and optional preset.
+        performance: PathBuf,
+
+        /// New directory for the WAV, state snapshot and report.
+        output: PathBuf,
+
+        /// Override the configured preset with another .vstpreset.
+        #[arg(long)]
+        load: Option<PathBuf>,
+
+        /// Set a base value in [0, 1] by full title or decimal VST3 ID. Repeat per control.
+        #[arg(long = "set", value_name = "NAME_OR_ID=NORMALIZED", value_parser = parse_edit)]
+        edits: Vec<(String, f64)>,
+    },
+
+    /// Render explicit presets into mono PCM for experiment discover or layers.
+    Batch {
+        performance: PathBuf,
+        output: PathBuf,
+
+        #[arg(required = true)]
+        presets: Vec<PathBuf>,
+    },
+
+    /// Place each discovery voice on Serum oscillator B and export paired and solo VST3 states.
+    LayerBank {
+        base: PathBuf,
+        output: PathBuf,
+
+        #[arg(required = true)]
+        donors: Vec<PathBuf>,
+    },
+
+    /// Build oscillator A table variants from a trusted initial Serum 2 VST3 preset.
+    Bank { template: PathBuf, output: PathBuf },
+
+    /// List installed Serum 2 factory tables by relative path.
+    Tables {
+        /// JSON performance for verification. Uses the original Operator timing by default.
+        #[arg(long, requires = "verify")]
+        performance: Option<PathBuf>,
+
+        /// Render every table on A, check its path and repeat from a saved state.
+        #[arg(long)]
+        verify: bool,
+    },
+
+    /// Render and save an offline Serum 2 patch with optional A/B/C overrides.
+    Patch {
+        /// JSON performance and optional preset. An explicit --load takes priority.
+        #[arg(long)]
+        performance: Option<PathBuf>,
+
+        /// New directory for the AU and VST3 presets, WAV and report.
+        output: PathBuf,
+
+        /// Start with a trusted .aupreset or .vstpreset saved by this command.
+        #[arg(long)]
+        load: Option<PathBuf>,
+
+        /// Select and enable an oscillator with fixed phase, e.g. --table "A=Analog/Acid.wav".
+        #[arg(long)]
+        table: Vec<String>,
+
+        /// Normalised wavetable position, e.g. --position A=0.5.
+        #[arg(long)]
+        position: Vec<String>,
+
+        /// Normalised oscillator level, e.g. --level B=0.25.
+        #[arg(long)]
+        level: Vec<String>,
+    },
+
+    /// Bounce the saved MIDI offline across Serum 2's initial oscillator A wavetable.
+    Serum {
+        /// JSON performance for the initial oscillator sweep (MIDI and tempo only).
+        #[arg(long)]
+        performance: Option<PathBuf>,
+
+        /// New output directory for the timing report and 48 kHz stereo WAVs.
+        output: PathBuf,
+
+        /// Evenly spaced wavetable positions, including both endpoints.
+        #[arg(long, default_value_t = 9, value_parser = clap::value_parser!(u16).range(2..=256))]
+        steps: u16,
+
+        /// Measure the render loop without writing WAVs.
+        #[arg(long)]
+        measure_only: bool,
+    },
+}
+
+impl Synth {
+    pub fn run(self, workspace: &Path) -> io::Result<Value> {
+        let inputs = |path: Option<PathBuf>| {
+            let file = path.unwrap_or_else(|| "performances/operator.json".into());
+
+            Performance::load(&workspace.join(file))
+        };
+
+        match self {
+            Self::Probe {
+                performance,
+                output,
+                load,
+                filter,
+            } => {
+                let run = inputs(Some(performance))?;
+                let source = load.map(|path| workspace.join(path));
+
+                music_live::probe::run(
+                    &run,
+                    source.as_deref(),
+                    filter.as_deref(),
+                    &workspace.join(output),
+                )
+            }
+
+            Self::Parameters {
+                performance,
+                load,
+                filter,
+                output,
+            } => {
+                let run = inputs(Some(performance))?;
+                let source = load.map(|path| workspace.join(path));
+                let out = output.map(|path| workspace.join(path));
+
+                music_live::render::parameters(
+                    &run,
+                    source.as_deref(),
+                    filter.as_deref(),
+                    out.as_deref(),
+                )
+            }
+
+            Self::Render {
+                performance,
+                output,
+                load,
+                edits,
+            } => {
+                let run = inputs(Some(performance))?;
+                let source = load.map(|path| workspace.join(path));
+
+                music_live::render::vst3(&run, source.as_deref(), &workspace.join(output), &edits)
+            }
+
+            Self::Batch {
+                performance,
+                output,
+                presets,
+            } => {
+                let run = inputs(Some(performance))?;
+                let files: Vec<_> = presets.iter().map(|path| workspace.join(path)).collect();
+
+                music_live::render::batch(&run, &files, &workspace.join(output))
+            }
+
+            Self::LayerBank {
+                base,
+                output,
+                donors,
+            } => music_live::serum::layer_bank(workspace, &base, &output, &donors),
+
+            Self::Bank { template, output } => {
+                music_live::serum::bank(&workspace.join(template), &workspace.join(output))
+            }
+
+            Self::Tables {
+                verify,
+                performance,
+            } => {
+                let run = verify.then(|| inputs(performance)).transpose()?;
+
+                music_live::serum::tables(run.as_ref())
+            }
+
+            Self::Patch {
+                performance,
+                output,
+                load,
+                table,
+                position,
+                level,
+            } => {
+                let run = inputs(performance)?;
+                let source = load
+                    .map(|p| workspace.join(p))
+                    .or_else(|| run.preset.clone());
+
+                music_live::serum::patch(
+                    &run,
+                    &workspace.join(output),
+                    source.as_deref(),
+                    &table,
+                    &position,
+                    &level,
+                )
+            }
+
+            Self::Serum {
+                performance,
+                output,
+                steps,
+                measure_only,
+            } => music_live::serum::sweep(
+                &inputs(performance)?,
+                &workspace.join(output),
+                steps,
+                !measure_only,
+            ),
+        }
+    }
+}
+
+#[derive(Subcommand)]
+pub enum Experiment {
+    /// Fit a parallel upper voice over WarmDull and Loquelic from VST3 B renders.
+    Layers {
+        input: PathBuf,
+        output: PathBuf,
+
+        /// Aligned performance matching the archived base notes.
+        #[arg(long, default_value = "performances/discovery.json")]
+        performance: PathBuf,
+    },
+
+    /// Replay frozen A on 48 kHz mono float VST3 captures. Supply take IDs to export WAVs.
+    Discover {
+        input: PathBuf,
+        output: PathBuf,
+        ids: Vec<String>,
+
+        /// Aligned performance matching the frozen A treatment.
+        #[arg(long, default_value = "performances/discovery.json")]
+        performance: PathBuf,
+    },
+
+    /// Score aligned 48 kHz stereo patches against the Archie stem (offline).
+    Timbre {
+        /// JSON performance with an aligned reference. Requires at least one patch WAV.
+        #[arg(long, conflicts_with = "reference", requires = "patches")]
+        performance: Option<PathBuf>,
+
+        /// Aligned WAVs, defaulting to the Sine and Saw 3 test captures.
+        patches: Vec<PathBuf>,
+
+        /// Override the original lab reference. Align to 66.3.1.
+        #[arg(long)]
+        reference: Option<PathBuf>,
+    },
+
+    /// Fit eighth-note effects to the saved B capture offline in a new folder.
+    Shape {
+        output: PathBuf,
+
+        /// Fit to both halves for audition, leaving no held-out notes.
+        #[arg(long)]
+        whole_phrase: bool,
+    },
+
+    /// Learn periodic gain and cutoff curves from the corresponding saved C fit.
+    Curves {
+        output: PathBuf,
+
+        /// Use the full-phrase C baseline and fit both halves.
+        #[arg(long)]
+        whole_phrase: bool,
+    },
+
+    /// Fit variable-speed and fixed-speed layers to the six recorded low notes.
+    Sub {
+        /// New directory for the aligned WAVs and the per-note fit report.
+        output: PathBuf,
+
+        /// Fit the entire phrase and combine the sub with filtered Saw 3.
+        #[arg(long)]
+        whole_phrase: bool,
+    },
+
+    /// Replay the frozen full-phrase A settings on a saved Operator waveform sweep.
+    Waves {
+        /// JSON report from operator waves.
+        report: PathBuf,
+
+        /// New directory for dry, filtered and combined WAVs.
+        output: PathBuf,
+    },
+
+    /// Compare sub timing and harmonic decay edits on notes 9–11 of phrase B.
+    Pluck {
+        /// New directory for full-length WAVs and fitted controls.
+        output: PathBuf,
+
+        /// Extend A and T to every note using the original articulation settings.
+        #[arg(long)]
+        whole_phrase: bool,
+    },
+
+    /// Compare low-only and shared eighth-note pitch motion on six matching bass notes.
+    Pitch {
+        /// JSON performance with an aligned reference.
+        #[arg(long)]
+        performance: Option<PathBuf>,
+
+        /// MIDI key with two triples of long notes at 35–100 Hz. Defaults to 27.
+        #[arg(long, requires = "performance", value_parser = clap::value_parser!(u8).range(0..=127))]
+        key: Option<u8>,
+
+        /// Aligned stereo WAV at 48 kHz, defaulting to the bass reference.
+        input: Option<PathBuf>,
+
+        #[arg(long, default_value_t = 96)]
+        window_ms: usize,
+    },
+}
+
+impl Experiment {
+    pub fn run(self, workspace: &Path, json: bool) -> io::Result<Value> {
+        match self {
+            Self::Layers {
+                input,
+                output,
+                performance,
+            } => music_live::timbre::layers(
+                workspace,
+                &Performance::load(&workspace.join(performance))?,
+                &workspace.join(input),
+                &workspace.join(output),
+            ),
+
+            Self::Discover {
+                input,
+                output,
+                ids,
+                performance,
+            } => music_live::timbre::discover(
+                workspace,
+                &Performance::load(&workspace.join(performance))?,
+                &workspace.join(input),
+                &workspace.join(output),
+                &ids,
+            ),
+
+            Self::Timbre {
+                patches,
+                performance: Some(path),
+                ..
+            } => {
+                let run = Performance::load(&workspace.join(path))?;
+                let paths: Vec<_> = patches.iter().map(|p| workspace.join(p)).collect();
+
+                music_live::timbre::score_performance(&run, &paths, json)
+            }
+
+            Self::Timbre {
+                patches, reference, ..
+            } => music_live::timbre::score(workspace, reference, patches, json),
+
+            Self::Shape {
+                output,
+                whole_phrase,
+            } => music_live::timbre::shape(workspace, &workspace.join(output), whole_phrase),
+
+            Self::Curves {
+                output,
+                whole_phrase,
+            } => music_live::timbre::curves(workspace, &workspace.join(output), whole_phrase),
+
+            Self::Sub {
+                output,
+                whole_phrase,
+            } => {
+                let folder = workspace.join(output);
+
+                if whole_phrase {
+                    music_live::timbre::phrase(workspace, &folder)
+                } else {
+                    music_live::timbre::sub(workspace, &folder)
+                }
+            }
+
+            Self::Waves { report, output } => music_live::timbre::waves(
+                workspace,
+                &workspace.join(report),
+                &workspace.join(output),
+            ),
+
+            Self::Pluck {
+                output,
+                whole_phrase,
+            } => music_live::timbre::pluck(workspace, &workspace.join(output), whole_phrase),
+
+            Self::Pitch {
+                performance: Some(path),
+                input,
+                key,
+                window_ms,
+            } => {
+                let run = Performance::load(&workspace.join(path))?;
+                let file = input.map(|p| workspace.join(p));
+
+                music_live::timbre::pitch_performance(
+                    &run,
+                    file.as_deref(),
+                    key.unwrap_or(27),
+                    window_ms,
+                )
+            }
+
+            Self::Pitch {
+                input, window_ms, ..
+            } => music_live::timbre::pitch(workspace, input, window_ms),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use music_live::lab;
+    use std::{env, fs};
+
+    #[test]
+    fn inputs_resolve_from_the_config_and_validate_the_range() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("run.json");
+
+        // One note in a one-beat, 128 PPQ clip with leading and trailing rests.
+        fs::write(dir.path().join("take.mid"),
+            b"MThd\0\0\0\x06\0\0\0\x01\0\x80MTrk\0\0\0\x0c\x20\x90\x3c\x5a\x40\x80\x3c\0\x20\xff\x2f\0")?;
+
+        let config = serde_json::json!({
+            "midi": "take.mid", "reference": "ref.wav", "instrument": "test.vst3",
+            "preset": "patch.vstpreset", "bpm": 120.5, "start_beat": 17, "end_beat": 18
+        });
+
+        fs::write(&file, config.to_string())?;
+
+        let run = Performance::load(&file)?;
+        let base = dir.path().canonicalize()?;
+
+        assert_eq!(run.reference, base.join("ref.wav"));
+        assert_eq!(run.instrument, Some(base.join("test.vst3")));
+        assert_eq!(run.preset, Some(base.join("patch.vstpreset")));
+        assert_eq!(run.phrase()?.events[0], (5975, 0x90, 60, 90));
+
+        for (key, value) in [
+            ("end_beat", 19),
+            ("start_beat", -1),
+            ("bpm", 0),
+            ("bpmm", 120),
+        ] {
+            let mut invalid = config.clone();
+            invalid[key] = value.into();
+
+            fs::write(&file, invalid.to_string())?;
+            assert!(Performance::load(&file).is_err());
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "Requires the ignored Archie assets and performance JSON files"]
+    fn pulse_and_operator_share_exact_note_boundaries() -> io::Result<()> {
+        let local = PathBuf::from(env::var_os("ARCHIE_TEST_LOCAL").expect("Set ARCHIE_TEST_LOCAL"));
+        let root = local.parent().unwrap().join("performances");
+        let operator = Performance::load(&root.join("operator.json"))?;
+        let light = Performance::load(&root.join("light18.json"))?;
+        let discovery = Performance::load(&root.join("discovery.json"))?;
+
+        assert_eq!(operator.clip, lab::placement(&local)?);
+        assert_eq!(operator.clip, discovery.clip);
+        assert!(operator.clip.notes.iter().all(|note| note.velocity == 100));
+        assert_eq!(light.clip, lab::pulse(&local)?);
+
+        let before = operator.phrase()?;
+        let after = light.phrase()?;
+
+        assert_eq!(before.frames, 546207);
+        assert_eq!(before.events.len(), 38);
+        assert!(before.same_timing_and_pitch(&after));
+        assert_ne!(before.events, after.events);
+
+        Ok(())
+    }
+}

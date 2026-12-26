@@ -4,14 +4,14 @@ The Extensions SDK 1.0.0-beta.2 exposed [195 Operator parameters](../operator-pa
 
 ## Repeat the experiment
 
-1. Follow the [SDK build instructions](live-beta.md). Rebuild both `//:clip_node` and `//:archie` and run the extension build to copy the new addon. The addon now delegates capture to the Rust library on a Node-API worker thread.
-2. Open [Archie Capture](unattended-capture.md) in Beta, with Developer Mode enabled for SDK access. Check the exact Set path in the window and with `./bazel-bin/archie status`. Leave transport stopped and the top-level tracks muted.
+1. Follow the [SDK build instructions](live-beta.md). Rebuild both `//:clip_node` and `//:music` and run the extension build to copy the new addon. The addon now delegates capture to the Rust library on a Node-API worker thread.
+2. Open [Archie Capture](unattended-capture.md) in Beta, with Developer Mode enabled for SDK access. Check the exact Set path in the window and with `bazel run //:music -- max status`. Leave transport stopped and the top-level tracks muted.
 3. Run the following from the repo root. The list command exports full-precision JSON into `local/archie/`. The probe takes about 40 seconds and prints the measured differences and WAV paths. Leave the Set and SDK host running throughout.
 
 ```sh
-./bazel-bin/archie operator list
-./bazel-bin/archie --json operator probe
-./bazel-bin/archie operator list
+bazel run //:music -- operator list
+bazel run //:music -- --json operator probe
+bazel run //:music -- operator list
 ```
 
 4. Compare the two inventory files with `cmp`, confirm playback has stopped and restore Developer Mode. The probe never saves the Set. Live may mark the copy modified because the writes are real edits.

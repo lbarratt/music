@@ -11,9 +11,9 @@ The local SDK 1.0.0-beta.2 reference at `~/workspace/extensions-sdk-1.0.0-beta.2
 ## Repeat a capture
 
 1. Follow the [build and session instructions](live-beta.md). Use the isolated `local/Archie Lab Project/Archie Lab.als` with playback stopped. Confirm the active Set in the window and enable Developer Mode temporarily.
-2. From the repo root run `./bazel-bin/archie verify`. Check the device list and note count. Run `./bazel-bin/archie --json render bass` to capture the reference. The target is fixed at beats 262–295, **66.3.1 to 74.4.1** in 4/4 at 174 BPM.
+2. From the repo root run `bazel run //:music -- live verify`. Check the device list and note count. Run `bazel run //:music -- --json live render bass` to capture the reference. The target is fixed at beats 262–295, **66.3.1 to 74.4.1** in 4/4 at 174 BPM.
 3. In Arrangement select just the **Archie Bass Candidate** MIDI clip. Confirm the range and use **Cmd+B**. Confirm a single **Archie Bass Candidate (Bounce)** audio track appears. This step requires Live's UI. The source clip is temporarily deactivated.
-4. Run `./bazel-bin/archie --json render bounce`. Check the source path for a fresh bounce. The command reads the existing clip and cannot determine if a patch changed afterwards. Without `--json` either render command prints just its output path.
+4. Run `bazel run //:music -- --json live render bounce`. Check the source path for a fresh bounce. The command reads the existing clip and cannot determine if a patch changed afterwards. Without `--json` either render command prints just its output path.
 5. After the command finishes, confirm Edit shows **Undo Bounce to New Track** before undoing. Stop if the last edit changed. Verify again, check the temporary track is gone and restore Developer Mode. Live may retain the original files in the lab project's `Samples/Processed/Bounce` for redo.
 
 The extension copies the temporary result to a unique file in the SDK storage directory, `local/archie/`. File type follows Live's recording preference. Keep the emitted path. Reusing a file from a previous run can give misleadingly good comparisons. All audio stays outside Git.

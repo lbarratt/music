@@ -1,6 +1,11 @@
 //! Run one Archie Lab command through Ableton's developer host on macOS.
+pub mod audition;
 pub mod capture;
 pub mod comparison;
+pub mod lab;
+pub mod probe;
+pub mod render;
+pub mod serum;
 pub mod timbre;
 
 use serde_json::Value;
@@ -22,6 +27,10 @@ pub enum Action {
     OperatorList,
     OperatorProbe,
     OperatorSweep,
+    OperatorWaves,
+    SerumList,
+    SerumPatch,
+    SerumReference,
 }
 
 impl Action {
@@ -35,6 +44,10 @@ impl Action {
             Self::OperatorList => "operator-list",
             Self::OperatorProbe => "operator-probe",
             Self::OperatorSweep => "operator-sweep",
+            Self::OperatorWaves => "operator-waves",
+            Self::SerumList => "serum-list",
+            Self::SerumPatch => "serum-patch",
+            Self::SerumReference => "serum-reference",
         }
     }
 
@@ -150,7 +163,8 @@ fn execute(mut command: Command, action: Action, timeout: Duration) -> io::Resul
     ))?
 }
 
-/// Place creates a track. Probe and sweep temporarily edit Operator.
+/// Place creates a track. Probe and sweeps temporarily edit Operator.
+/// SerumPatch and SerumReference leave the selected bass source active.
 pub fn run(workspace: &Path, live: &Path, action: Action) -> io::Result<Value> {
     let workspace = workspace.canonicalize()?;
     let extension = workspace.join("extension");
@@ -196,6 +210,7 @@ pub fn run(workspace: &Path, live: &Path, action: Action) -> io::Result<Value> {
     let timeout = match action {
         Action::OperatorProbe => 100,
         Action::OperatorSweep => 360,
+        Action::OperatorWaves => 210,
         _ => 30,
     };
 

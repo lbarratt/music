@@ -1,0 +1,10 @@
+[package]
+name = "music_live_set"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+flate2.workspace = true
+music_vst3 = { path = "../vst3" }
+roxmltree.workspace = true
+tempfile.workspace = true

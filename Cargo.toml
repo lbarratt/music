@@ -1,8 +1,26 @@
 [workspace]
-members = ["crates/clip", "crates/addon", "crates/live", "crates/timbre"]
+members = [
+    "crates/addon",
+    "crates/audio",
+    "crates/clip",
+    "crates/live",
+    "crates/live-set",
+    "crates/offline",
+    "crates/performance",
+    "crates/timbre",
+    "crates/vst3",
+    "crates/vst3-host",
+]
 resolver = "3"
 
 [workspace.dependencies]
+vst3 = "0.3"
+flate2 = "1"
+roxmltree = "0.21"
+tempfile = { version = "3", default-features = false }
+ciborium = "0.2"
+plist = { version = "1", default-features = false }
+ruzstd = "0.9"
 clap = { version = "4", features = ["derive"] }
 hound = "3.5.1"
 midly = { version = "0.5.3", default-features = false, features = ["std", "strict"] }

@@ -9,5 +9,6 @@ crate-type = ["cdylib"]
 [dependencies]
 music_clip = { path = "../clip" }
 music_live = { path = "../live" }
+music_timbre = { path = "../timbre" }
 napi.workspace = true
 napi-derive.workspace = true

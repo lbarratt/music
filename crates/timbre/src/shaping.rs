@@ -6,7 +6,7 @@ use music_clip::Clip;
 use serde::Serialize;
 use std::f64::consts::PI;
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, Serialize, serde::Deserialize)]
 pub struct Settings {
     pub center_hz: Option<f64>,
     pub q: f64,
@@ -28,7 +28,7 @@ const DRY: Settings = Settings {
 };
 
 // A continuous reset avoids a gain jump at the cycle boundary.
-fn ramp(phase: f64, peak: f64, rise: f64) -> f64 {
+pub(super) fn ramp(phase: f64, peak: f64, rise: f64) -> f64 {
     let x = (phase - peak).rem_euclid(1.0);
 
     if x < 1.0 - rise {
@@ -38,21 +38,40 @@ fn ramp(phase: f64, peak: f64, rise: f64) -> f64 {
     }
 }
 
-fn process(input: &[f32], bpm: f64, p: Settings) -> Vec<f32> {
+pub(super) fn process(input: &[f32], bpm: f64, p: Settings) -> Vec<f32> {
+    process_curves(input, bpm, p.q, |phase| {
+        let cutoff = p.center_hz.map(|center| {
+            let sweep = ramp(phase, p.cutoff_peak_cycle, 0.05);
+
+            center * (p.sweep_octaves * sweep).exp2()
+        });
+
+        let gain = p.gain_depth_db * ramp(phase, p.gain_peak_cycle, p.gain_rise_cycle);
+
+        (cutoff, gain)
+    })
+}
+
+pub(super) fn process_curves(
+    input: &[f32],
+    bpm: f64,
+    q: f64,
+    control: impl Fn(f64) -> (Option<f64>, f64),
+) -> Vec<f32> {
     let step = bpm / (30.0 * RATE as f64);
     let mut s1 = 0.0;
     let mut s2 = 0.0;
-    let k = 1.0 / p.q;
+    let k = 1.0 / q;
     let mut out = Vec::with_capacity(input.len());
 
     for (i, &sample) in input.iter().enumerate() {
         let phase = i as f64 * step;
         let mut y = f64::from(sample);
 
-        if let Some(center) = p.center_hz {
+        let (cutoff, gain) = control(phase);
+
+        if let Some(hz) = cutoff {
             // Two-integrator state-variable low-pass, trapezoidal integration.
-            let sweep = ramp(phase, p.cutoff_peak_cycle, 0.05);
-            let hz = center * (p.sweep_octaves * sweep).exp2();
             let g = (PI * hz / RATE as f64).tan();
             let band = (s1 + g * (y - s2)) / (1.0 + g * (g + k));
             let low = s2 + g * band;
@@ -62,8 +81,7 @@ fn process(input: &[f32], bpm: f64, p: Settings) -> Vec<f32> {
             y = low;
         }
 
-        if p.gain_depth_db > 0.0 {
-            let gain = p.gain_depth_db * ramp(phase, p.gain_peak_cycle, p.gain_rise_cycle);
+        if gain != 0.0 {
             y *= 10.0_f64.powf(gain / 20.0);
         }
 
@@ -98,7 +116,7 @@ fn moments(a: &[f64], b: &[f64]) -> (f64, f64) {
     ((squares / n - bias).max(0.0), bias)
 }
 
-fn errors(target: &[Interior], result: &[Interior]) -> Option<Errors> {
+pub(super) fn errors(target: &[Interior], result: &[Interior]) -> Option<Errors> {
     if target.is_empty() || target.len() != result.len() {
         return None;
     }
@@ -130,7 +148,7 @@ fn errors(target: &[Interior], result: &[Interior]) -> Option<Errors> {
     })
 }
 
-fn features(samples: &[f32], notes: &[NoteReport], bpm: f64) -> Vec<Interior> {
+pub(super) fn features(samples: &[f32], notes: &[NoteReport], bpm: f64) -> Vec<Interior> {
     modulation::interiors(samples, &envelope(samples, 1.0), notes, bpm)
 }
 
@@ -246,27 +264,30 @@ pub struct Candidate {
     pub name: &'static str,
     pub settings: Settings,
     pub training: Errors,
-    pub validation: Errors,
+    pub validation: Option<Errors>,
     pub makeup_db: f64,
     #[serde(skip)]
     pub audio: Vec<f32>,
 }
 
-/// Split at a beat boundary. Only complete notes on either side contribute.
+/// Optionally reserve a second phrase starting at a beat boundary for validation.
+/// Only complete notes on either side contribute.
 /// Match global RMS after fitting, keeping a common level for audition.
 pub fn optimise(
     reference: &[f32],
     input: &[f32],
     clip: &Clip,
     bpm: f64,
-    split_beat: f64,
+    split_beat: Option<f64>,
 ) -> Result<Vec<Candidate>, &'static str> {
     use Axis::*;
 
     let report = compare(reference, input, clip, bpm)?;
-    let split = (split_beat * RATE as f64 * 60.0 / bpm).round() as usize;
+    let split = split_beat.map_or(report.frames, |beat| {
+        (beat * RATE as f64 * 60.0 / bpm).round() as usize
+    });
 
-    if split == 0 || split >= report.frames {
+    if split == 0 || (split_beat.is_some() && split >= report.frames) {
         return Err("Expected a split inside the passage");
     }
 
@@ -286,8 +307,12 @@ pub fn optimise(
 
     let validation = features(reference, test, bpm);
 
-    if training.target.len() < 2 || validation.len() < 2 {
+    if training.target.len() < 2 || (split_beat.is_some() && validation.len() < 2) {
         return Err("Need at least two sustained notes in each partition");
+    }
+
+    if errors(&training.target, &features(training.input, train, bpm)).is_none() {
+        return Err("Both signals must have measurable first, second and third harmonics");
     }
 
     let mut tones = Vec::new();
@@ -342,7 +367,9 @@ pub fn optimise(
         };
 
         let training = evaluate(&training.target, train)?;
-        let validation = evaluate(&validation, test)?;
+        let validation = split_beat
+            .map(|_| evaluate(&validation, test))
+            .transpose()?;
         let makeup_db = db(power(reference)) - db(power(&audio));
         let gain = 10.0_f64.powf(makeup_db / 20.0) as f32;
 
@@ -361,4 +388,52 @@ pub fn optimise(
     }
 
     Ok(results)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ramp_peak_trough_and_wrap_follow_the_grid() {
+        for rise in [0.05, 0.5, 0.95] {
+            let peak = 0.18;
+
+            assert!((ramp(peak, peak, rise) - 0.5).abs() < 1e-12);
+            assert!((ramp(peak - rise, peak, rise) + 0.5).abs() < 1e-12);
+            assert!((ramp(0.1, peak, rise) - ramp(8.1, peak, rise)).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn bypass_preserves_samples_and_filter_is_causal() {
+        let mut input = vec![0.0; 8192];
+        input[240] = 0.5;
+
+        assert_eq!(process(&input, 174.0, DRY), input);
+
+        let filtered = process(
+            &input,
+            174.0,
+            Settings {
+                center_hz: Some(100.0),
+                sweep_octaves: 1.5,
+                gain_depth_db: 3.0,
+                ..DRY
+            },
+        );
+
+        assert_eq!(input.len(), filtered.len());
+        assert!(filtered[..240].iter().all(|x| *x == 0.0));
+        assert!(filtered[240] > 0.0);
+        assert!(filtered.iter().all(|x| x.is_finite() && x.abs() < 1.0));
+    }
+
+    #[test]
+    fn motion_error_separates_constant_offsets_from_timing() {
+        let a = [0.0, 1.0, 2.0, 1.0];
+
+        assert_eq!(moments(&a, &[3.0, 4.0, 5.0, 4.0]), (0.0, 9.0));
+        assert_eq!(moments(&a, &[2.0, 1.0, 0.0, 1.0]), (2.0, 0.0));
+    }
 }

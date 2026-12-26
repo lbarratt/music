@@ -1,5 +1,7 @@
 # Archie project handoff
 
+Luke accepted [Serum 2 Light +18](serum/pulse-light.md) as the working bass. Keep the chosen patch and performance together. The [project index](README.md) distinguishes the audition Set from the earlier lab and capture Sets.
+
 ## Source of truth
 
 Luke authorized work with this local iCloud project. The working Live Set was open during the first inspection. These observations come from the saved file and WAVs. Unsaved changes in Live could differ.
@@ -24,9 +26,9 @@ The drum stem supports 174 BPM closely. A first pass downmixed to mono, measured
 
 Bars 17–222 combined scored highest near 174.025 BPM. These measurements include detector bias, groove and shifts in arrangement. They establish a useful pulse but cannot settle the musical downbeat or identify a global correction. Keep 174 BPM. Check accents locally before warping, especially across breaks. For unwarped playback in the saved Set, seconds from 1.1.1 equal `((bar - 1) * 4 + (beat - 1) + (sixteenth - 1) / 4) * 60 / 174`.
 
-## Next session
+## Earlier experiments
 
-The [first patch comparison](patch-comparison.md) found excess release energy in both patches. Keep the approved timing fixed. Try a shorter oscillator A release before another waveform search.
+The [first patch comparison](bass/patch-comparison.md) found excess release energy in both patches. The [release sweep](bass/release-sweep.md) kept timing fixed while varying oscillator A release. See [bass experiments](bass/README.md) for the progression from Operator to layered sounds.
 
 Luke confirmed the 19 notes and timing. Use [Archie Capture](unattended-capture.md) to record Operator from the CLI. It is a separate Set in the lab project, copied before the latest listening-session save. Its top-level tracks are deliberately muted. Keep the [native bounce and aligned reference](audio-capture.md) for regression checks.
 

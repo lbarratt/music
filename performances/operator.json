@@ -1,0 +1,7 @@
+{
+  "midi": "../local/archie/bass-candidate.mid",
+  "reference": "../local/archie/bass-1798152809590.wav",
+  "bpm": 174,
+  "start_beat": 262,
+  "end_beat": 295
+}

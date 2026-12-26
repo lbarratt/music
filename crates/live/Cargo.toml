@@ -4,12 +4,19 @@ version = "0.1.0"
 edition = "2024"
 
 [[bin]]
-name = "archie"
+name = "music"
 path = "src/main.rs"
 
 [dependencies]
 clap.workspace = true
-hound.workspace = true
 music_clip = { path = "../clip" }
 music_timbre = { path = "../timbre" }
 serde_json.workspace = true
+music_offline = { path = "../offline" }
+music_live_set = { path = "../live-set" }
+music_vst3 = { path = "../vst3" }
+tempfile.workspace = true
+music_audio = { path = "../audio" }
+music_performance = { path = "../performance" }
+music_vst3_host = { path = "../vst3-host" }
+serde.workspace = true

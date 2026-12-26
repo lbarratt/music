@@ -1,0 +1,8 @@
+{
+  "midi": "../local/archie/bass-candidate.mid",
+  "reference": "../local/archie/articulation-phrase/Reference.wav",
+  "bpm": 174,
+  "start_beat": 262,
+  "end_beat": 295,
+  "instrument": "/Library/Audio/Plug-Ins/VST3/Serum2.vst3"
+}

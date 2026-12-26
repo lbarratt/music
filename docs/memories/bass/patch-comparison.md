@@ -4,17 +4,17 @@
 
 ## Repeat offline
 
-Use the [Rust library](../../crates/timbre/src/lib.rs) through the existing CLI. The native bounce comparison (`archie compare`) still checks signal fidelity. The new `timbre` command measures differences between sounds without moving their timing.
+Use the [Rust library](../../../crates/timbre/src/lib.rs) through the existing CLI. The native bounce comparison (`music max compare`) still checks signal fidelity. The `music experiment timbre` command measures differences between sounds without moving their timing.
 
 ```sh
-local/tools/bazel-9.4.0-darwin-arm64 build -c opt //:archie //:clip_node
-./bazel-bin/archie timbre
-./bazel-bin/archie timbre --json > local/archie/timbre.json
-./bazel-bin/archie timbre local/capture/1798154883006-aligned.wav
+local/tools/bazel-9.4.0-darwin-arm64 build -c opt //:music //:clip_node
+bazel run -c opt //:music -- experiment timbre
+bazel run -c opt //:music -- experiment timbre --json > local/archie/timbre.json
+bazel run -c opt //:music -- experiment timbre local/capture/1798154883006-aligned.wav
 local/tools/bazel-9.4.0-darwin-arm64 test -c opt //...
 ```
 
-The default reference is `local/archie/bass-1798152809590.wav`, the [unwarped stem rendered by Live](audio-capture.md). Pass `--reference` to override it. The default [Operator captures](operator.md) are `1798154858052-aligned.wav` and `1798154870625-aligned.wav` in `local/capture/`. Positional filenames replace those two. Use aligned audio. Raw takes include variable lead-in. The original full-length stem starts at a different point.
+The default reference is `local/archie/bass-1798152809590.wav`, the [unwarped stem rendered by Live](../audio-capture.md). Pass `--reference` to override it. The default [Operator captures](../operator.md) are `1798154858052-aligned.wav` and `1798154870625-aligned.wav` in `local/capture/`. Positional filenames replace those two. Use aligned audio. Raw takes include variable lead-in. The original full-length stem starts at a different point.
 
 Inputs are 48 kHz stereo float32 or 24-bit PCM, beginning at 66.3.1. The CLI averages channels and uses the 19 notes in `local/archie/bass-candidate.mid` at 174 BPM. The common 33 beats cover 546,207 frames, including the last release beat. The additional 7,550 bounce frames are excluded. The initial interactive snapshot in `local/archie/patch-comparison.html` embeds the measured JSON. Running the CLI again updates only its own output.
 

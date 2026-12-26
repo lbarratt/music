@@ -1,0 +1,9 @@
+[package]
+name = "music_performance"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+music_clip = { path = "../clip" }
+serde.workspace = true
+serde_json.workspace = true

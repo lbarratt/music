@@ -5,7 +5,8 @@ load("@rules_rs//rs:rust_test.bzl", "rust_test")
 
 rust_library(
     name = "music_clip",
-    srcs = ["crates/clip/src/lib.rs"],
+    srcs = glob(["crates/clip/src/*.rs"]),
+    crate_root = "crates/clip/src/lib.rs",
     deps = ["@crates//midly"],
 )
 
@@ -17,9 +18,10 @@ rust_test(
 
 rust_shared_library(
     name = "music_addon",
-    srcs = ["crates/addon/src/lib.rs"],
+    srcs = glob(["crates/addon/src/*.rs"]),
+    crate_root = "crates/addon/src/lib.rs",
     proc_macro_deps = ["@crates//napi-derive"],
-    deps = [":music_clip", ":music_live", "@crates//napi"],
+    deps = [":music_clip", ":music_live", ":music_timbre", "@crates//napi"],
 )
 
 genrule(
@@ -30,10 +32,71 @@ genrule(
 )
 
 rust_library(
+    name = "music_vst3",
+    srcs = glob(["crates/vst3/src/*.rs"]),
+    crate_root = "crates/vst3/src/lib.rs",
+)
+
+rust_test(
+    name = "vst3_test",
+    size = "small",
+    crate = ":music_vst3",
+)
+
+rust_library(
+    name = "music_live_set",
+    srcs = glob(["crates/live-set/src/*.rs"]),
+    crate_root = "crates/live-set/src/lib.rs",
+    deps = [
+        ":music_vst3",
+        "@crates//flate2",
+        "@crates//roxmltree",
+        "@crates//tempfile",
+    ],
+)
+
+rust_test(
+    name = "live_set_test",
+    size = "small",
+    crate = ":music_live_set",
+)
+
+rust_library(
+    name = "music_offline",
+    srcs = glob(["crates/offline/src/*.rs"]),
+    crate_root = "crates/offline/src/lib.rs",
+    deps = [
+        ":music_performance",
+        ":music_vst3",
+        "@crates//ciborium",
+        "@crates//hound",
+        "@crates//plist",
+        "@crates//ruzstd",
+        "@crates//serde_json",
+    ],
+)
+
+rust_test(
+    name = "offline_test",
+    size = "small",
+    crate = ":music_offline",
+)
+
+rust_library(
     name = "music_live",
-    srcs = glob(["crates/live/src/*.rs"], exclude = ["crates/live/src/main.rs"]),
+    srcs = glob(["crates/live/src/*.rs", "crates/live/src/timbre/*.rs"], exclude = ["crates/live/src/main.rs"]),
     crate_root = "crates/live/src/lib.rs",
-    deps = [":music_clip", ":music_timbre", "@crates//hound", "@crates//serde_json"],
+    deps = [
+        ":music_audio",
+        ":music_clip",
+        ":music_offline",
+        ":music_performance",
+        ":music_timbre",
+        ":music_vst3",
+        ":music_vst3_host",
+        "@crates//serde",
+        "@crates//serde_json",
+    ],
 )
 
 rust_test(
@@ -44,7 +107,7 @@ rust_test(
 
 rust_library(
     name = "music_timbre",
-    srcs = glob(["crates/timbre/src/*.rs"]),
+    srcs = glob(["crates/timbre/src/**/*.rs"]),
     crate_root = "crates/timbre/src/lib.rs",
     deps = [":music_clip", "@crates//rustfft", "@crates//serde"],
 )
@@ -56,7 +119,61 @@ rust_test(
 )
 
 rust_binary(
-    name = "archie",
-    srcs = ["crates/live/src/main.rs"],
-    deps = [":music_live", "@crates//clap"],
+    name = "music",
+    srcs = ["crates/live/src/main.rs"] + glob(["crates/live/src/cli/*.rs"]),
+    crate_root = "crates/live/src/main.rs",
+    deps = [
+        ":music_live",
+        ":music_live_set",
+        ":music_performance",
+        ":music_vst3",
+        "@crates//clap",
+        "@crates//serde_json",
+        "@crates//tempfile",
+    ],
+)
+
+rust_test(
+    name = "cli_test",
+    size = "small",
+    crate = ":music",
+)
+
+rust_library(
+    name = "music_audio",
+    srcs = glob(["crates/audio/src/*.rs"]),
+    crate_root = "crates/audio/src/lib.rs",
+    deps = ["@crates//hound"],
+)
+
+rust_test(
+    name = "audio_test",
+    size = "small",
+    crate = ":music_audio",
+)
+
+rust_library(
+    name = "music_performance",
+    srcs = glob(["crates/performance/src/*.rs"]),
+    crate_root = "crates/performance/src/lib.rs",
+    deps = [":music_clip", "@crates//serde", "@crates//serde_json"],
+)
+
+rust_test(
+    name = "performance_test",
+    size = "small",
+    crate = ":music_performance",
+)
+
+rust_library(
+    name = "music_vst3_host",
+    srcs = glob(["crates/vst3-host/src/*.rs"]),
+    crate_root = "crates/vst3-host/src/lib.rs",
+    deps = [":music_performance", ":music_vst3", "@crates//serde", "@crates//vst3"],
+)
+
+rust_test(
+    name = "vst3_host_test",
+    size = "small",
+    crate = ":music_vst3_host",
 )

@@ -1,7 +1,12 @@
 //! Compare bass patches played from the same monophonic MIDI, at 48 kHz.
 //! Inputs start on the same Arrangement beat. No time shifting or retuning.
+pub mod curves;
+pub mod layer;
 pub mod modulation;
+pub mod pitch;
+pub mod search;
 pub mod shaping;
+pub mod sub;
 
 use music_clip::Clip;
 use rustfft::{FftPlanner, num_complex::Complex};

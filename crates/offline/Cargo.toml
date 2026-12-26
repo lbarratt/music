@@ -1,0 +1,13 @@
+[package]
+name = "music_offline"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ciborium.workspace = true
+hound.workspace = true
+plist.workspace = true
+ruzstd.workspace = true
+serde_json.workspace = true
+music_vst3 = { path = "../vst3" }
+music_performance = { path = "../performance" }

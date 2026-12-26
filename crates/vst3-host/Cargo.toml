@@ -1,0 +1,10 @@
+[package]
+name = "music_vst3_host"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+music_vst3 = { path = "../vst3" }
+music_performance = { path = "../performance" }
+serde.workspace = true
+vst3.workspace = true
