@@ -1,6 +1,6 @@
 //! Re-run a saved VST3 performance without Live or an audio device.
 use music_audio::write_stereo_f32;
-use music_performance::{BLOCK, Performance, RATE};
+use music_performance::{BLOCK, Performance, Phrase, RATE};
 use music_vst3::State;
 use music_vst3_host::Instrument;
 use serde_json::{Value, json};
@@ -17,6 +17,28 @@ pub(crate) fn open(run: &Performance) -> io::Result<Instrument> {
         .ok_or_else(|| io::Error::other("Missing instrument in performance JSON"))?;
 
     Instrument::open(bundle)
+}
+
+pub(crate) fn difference(a: &[[f32; 2]], b: &[[f32; 2]]) -> io::Result<(f32, f64)> {
+    if a.is_empty() || a.len() != b.len() {
+        return Err(io::Error::other("Inconsistent VST3 trial lengths"));
+    }
+
+    let mut peak = 0.0_f32;
+    let mut energy = 0.0;
+
+    for (&x, &y) in a.as_flattened().iter().zip(b.as_flattened()) {
+        let diff = (x - y).abs();
+
+        if !diff.is_finite() {
+            return Err(io::Error::other("Non-finite VST3 difference"));
+        }
+
+        peak = peak.max(diff);
+        energy += f64::from(diff).powi(2);
+    }
+
+    Ok((peak, (energy / a.as_flattened().len() as f64).sqrt()))
 }
 
 pub(crate) fn peak(audio: &[[f32; 2]]) -> io::Result<f32> {
@@ -95,13 +117,7 @@ pub fn vst3(
         ));
     }
 
-    let delta = take
-        .audio
-        .as_flattened()
-        .iter()
-        .zip(repeat.audio.as_flattened())
-        .map(|(a, b)| (a - b).abs())
-        .fold(0.0, f32::max);
+    let delta = difference(&take.audio, &repeat.audio)?.0;
 
     let velocities: Vec<_> = run.clip.notes.iter().map(|note| note.velocity).collect();
     let path = output.join("report.json");
@@ -138,9 +154,72 @@ pub fn vst3(
     Ok(report)
 }
 
+#[derive(Clone, Copy, serde::Serialize)]
+pub struct Scan {
+    pub parameter: u32,
+    pub steps: usize,
+    pub note_index: usize,
+    pub gate_blocks: usize,
+    pub rest_blocks: usize,
+}
+
+impl Scan {
+    fn prepare(self, phrase: &mut Phrase) -> io::Result<Vec<(usize, f64)>> {
+        let Some(frames) = self
+            .gate_blocks
+            .checked_add(self.rest_blocks)
+            .and_then(|b| b.checked_mul(BLOCK))
+            .and_then(|stride| stride.checked_mul(self.steps))
+            .filter(|&n| n <= 600 * RATE as usize)
+        else {
+            return Err(io::Error::other("Scan exceeds ten minutes"));
+        };
+
+        if self.steps < 2 || self.gate_blocks == 0 || self.rest_blocks == 0 {
+            return Err(io::Error::other(
+                "Need at least two steps and a positive gate and rest",
+            ));
+        }
+
+        let &(_, _, key, velocity) = phrase
+            .events
+            .iter()
+            .filter(|e| e.1 == 0x90)
+            .nth(self.note_index)
+            .ok_or_else(|| io::Error::other("Missing probe note in MIDI clip"))?;
+
+        phrase.frames = frames;
+        phrase.events.clear();
+
+        let mut points = Vec::with_capacity(self.steps);
+
+        for i in 0..self.steps {
+            let at = i * (frames / self.steps);
+            let start = at + self.rest_blocks * BLOCK;
+
+            points.push((at, i as f64 / (self.steps - 1) as f64));
+            phrase.events.push((start, 0x90, key, velocity));
+            phrase
+                .events
+                .push((start + self.gate_blocks * BLOCK, 0x80, key, 0));
+        }
+
+        Ok(points)
+    }
+}
+
 /// Reuse the loaded bundle and exact MIDI schedule. Always start each trial
 /// from its own preset and instance so batch order cannot carry a tail over.
 pub fn batch(run: &Performance, presets: &[PathBuf], output: &Path) -> io::Result<Value> {
+    render_batch(run, presets, output, None)
+}
+
+pub fn render_batch(
+    run: &Performance,
+    presets: &[PathBuf],
+    output: &Path,
+    scan: Option<Scan>,
+) -> io::Result<Value> {
     use std::collections::BTreeMap;
 
     let mut jobs = BTreeMap::new();
@@ -162,7 +241,8 @@ pub fn batch(run: &Performance, presets: &[PathBuf], output: &Path) -> io::Resul
         ));
     }
 
-    let phrase = run.phrase()?;
+    let mut phrase = run.phrase()?;
+    let points = scan.map(|s| s.prepare(&mut phrase)).transpose()?;
     let instrument = open(run)?;
     let mut trials = Vec::new();
 
@@ -172,9 +252,18 @@ pub fn batch(run: &Performance, presets: &[PathBuf], output: &Path) -> io::Resul
         let bytes = fs::read(source)?;
         let start = Instant::now();
 
-        let take = instrument
-            .render(&phrase, Some(&bytes))
-            .map_err(|err| io::Error::other(format!("{}: {err}", source.display())))?;
+        let take = if let (Some(scan), Some(points)) = (scan, &points) {
+            instrument.scan(&phrase, &bytes, scan.parameter, points)
+        } else {
+            instrument
+                .render(&phrase, Some(&bytes))
+                .map(|take| music_vst3_host::Probe {
+                    name: take.name,
+                    audio: take.audio,
+                    latency: take.latency,
+                })
+        }
+        .map_err(|err| io::Error::other(format!("{}: {err}", source.display())))?;
 
         let render_ms = start.elapsed().as_secs_f64() * 1000.0;
         let audio = music_audio::mono(&take.audio);
@@ -193,7 +282,7 @@ pub fn batch(run: &Performance, presets: &[PathBuf], output: &Path) -> io::Resul
 
     let path = output.join("report.json");
 
-    let report = json!({
+    let mut report = json!({
         "path": path,
         "performance": run.inputs(),
         "frames": phrase.frames,
@@ -201,6 +290,11 @@ pub fn batch(run: &Performance, presets: &[PathBuf], output: &Path) -> io::Resul
         "format": "mono-f32le",
         "trials": trials,
     });
+
+    if let Some(scan) = scan {
+        report["scan"] = json!(scan);
+        report["block_frames"] = json!(BLOCK);
+    }
 
     fs::write(&path, serde_json::to_vec_pretty(&report)?)?;
 
@@ -259,4 +353,56 @@ pub fn parameters(
     }
 
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scan_steps_before_retriggering_the_selected_note() {
+        let mut phrase = Phrase {
+            bpm: 174.0,
+            frames: 100,
+            events: vec![(1, 0x90, 36, 80), (5, 0x80, 36, 0), (20, 0x90, 40, 74)],
+        };
+
+        let scan = Scan {
+            parameter: 42,
+            steps: 3,
+            note_index: 1,
+            gate_blocks: 2,
+            rest_blocks: 1,
+        };
+
+        for invalid in [
+            Scan { steps: 1, ..scan },
+            Scan {
+                steps: usize::MAX,
+                ..scan
+            },
+            Scan {
+                rest_blocks: 0,
+                ..scan
+            },
+            Scan {
+                gate_blocks: usize::MAX,
+                ..scan
+            },
+            Scan {
+                note_index: 2,
+                ..scan
+            },
+        ] {
+            assert!(invalid.prepare(&mut phrase).is_err());
+        }
+
+        let points = scan.prepare(&mut phrase).unwrap();
+
+        assert_eq!(points, [(0, 0.0), (3 * BLOCK, 0.5), (6 * BLOCK, 1.0)]);
+        assert_eq!(phrase.frames, 9 * BLOCK);
+        assert_eq!(phrase.events.len(), 6);
+        assert_eq!(phrase.events[0], (BLOCK, 0x90, 40, 74));
+        assert_eq!(phrase.events[5], (phrase.frames, 0x80, 40, 0));
+    }
 }

@@ -17,6 +17,7 @@ music_live_set = { path = "../live-set" }
 music_vst3 = { path = "../vst3" }
 tempfile.workspace = true
 music_audio = { path = "../audio" }
+music_optimise = { path = "../optimise" }
 music_performance = { path = "../performance" }
 music_vst3_host = { path = "../vst3-host" }
 serde.workspace = true

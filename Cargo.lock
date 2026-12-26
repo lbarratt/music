@@ -445,6 +445,7 @@ name = "music_clip"
 version = "0.1.0"
 dependencies = [
  "midly",
+ "serde",
 ]
 
 [[package]]
@@ -456,6 +457,7 @@ dependencies = [
  "music_clip",
  "music_live_set",
  "music_offline",
+ "music_optimise",
  "music_performance",
  "music_timbre",
  "music_vst3",
@@ -486,6 +488,13 @@ dependencies = [
  "plist",
  "ruzstd",
  "serde_json",
+]
+
+[[package]]
+name = "music_optimise"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

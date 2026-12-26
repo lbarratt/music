@@ -1,16 +1,22 @@
 //! Lossless tick positions for single-channel, notes-only SMF clips.
 pub mod beats;
+mod encode;
+mod retrigger;
+
+pub use encode::encode;
 
 use midly::{Format, MetaMessage, MidiMessage, Smf, Timing, TrackEventKind};
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Clip {
     pub ppq: u16,
     pub length: u32,
     pub notes: Vec<Note>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Note {
     pub pitch: u8,
     pub velocity: u8,

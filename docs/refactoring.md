@@ -6,6 +6,7 @@ Use [the command guide](commands.md) for current workflows. This page records re
 
 | Need | Start here | Boundary |
 | --- | --- | --- |
+| Fit multiple controls | [music_optimise](../crates/optimise/src/lib.rs) and [scoring](../crates/timbre/src/fit.rs) | Pure bounded search and cached audio metrics. The [workflow](../crates/live/src/optimise.rs) resolves controls, renders, validates and saves results |
 | Read or replace an existing VST3 instance | [music_live_set](../crates/live-set/src/lib.rs) | Saved Live XML, scoped device selection, verified copy |
 | Move state between a Set, a preset and a host | [music_vst3](../crates/vst3/src/lib.rs) | Class identity and opaque VST3 streams |
 | Change Serum wavetables or oscillator routing | [music_offline](../crates/offline/src/patch.rs) | Version-specific Serum state, separate from the [AU host](../crates/offline/src/unit.rs) |

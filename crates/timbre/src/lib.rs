@@ -1,6 +1,7 @@
 //! Compare bass patches played from the same monophonic MIDI, at 48 kHz.
 //! Inputs start on the same Arrangement beat. No time shifting or retuning.
 pub mod curves;
+pub mod fit;
 pub mod layer;
 pub mod modulation;
 pub mod pitch;

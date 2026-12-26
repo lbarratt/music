@@ -2,50 +2,23 @@ import {
   AudioClip,
   AudioTrack,
   initialize,
-  MidiClip,
-  MidiTrack,
   type ActivationContext,
   type ExtensionContext,
   type Song,
 } from "@ableton-extensions/sdk";
 
-import { constants, copyFileSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import type { Addon, ClipData } from "./addon.mts";
 import { confirmedAudition } from "./audition.mts";
 import { probe, sweep, waves } from "./operator.mts";
+import { placeOrVerify, verify } from "./placement.mts";
 import { checkLab, inventory } from "./sdk.mts";
 
 type Context = ExtensionContext<"1.0.0">;
 
 const destination = "Archie Bass Candidate";
 const start = (66 - 1) * 4 + (3 - 1); // 66.3.1 in the lab's 4/4 Arrangement
-
-function verify(song: Song<"1.0.0">, data: ClipData) {
-  const matches = song.tracks.filter(track => track.name === destination);
-  const track = matches[0];
-
-  if (matches.length !== 1 || !(track instanceof MidiTrack)) {
-    throw new Error("Expected exactly one candidate MIDI track");
-  }
-
-  const clips = track.arrangementClips;
-  const clip = clips[0];
-
-  if (clips.length !== 1 || !(clip instanceof MidiClip) || clip.name !== destination
-      || clip.startTime !== start || clip.duration !== data.duration
-      || clip.startMarker !== 0 || clip.looping || clip.muted) {
-    throw new Error("Unexpected candidate clip or Arrangement boundaries");
-  }
-
-  return {
-    start: clip.startTime,
-    end: clip.endTime,
-    ...data.verifyNotes(clip.notes),
-    devices: track.devices.map(device => device.name),
-    muted: track.mute,
-  };
-}
 
 async function render(api: Context, root: string, data: ClipData, target: "bass" | "bounce") {
   const storage = api.environment.storageDirectory;
@@ -92,7 +65,7 @@ async function render(api: Context, root: string, data: ClipData, target: "bass"
 }
 
 function operator(song: Song<"1.0.0">, data: ClipData) {
-  verify(song, data);
+  verify(song, data, destination, start);
 
   const track = song.tracks.find(item => item.name === destination)!;
   const devices = track.devices;
@@ -126,6 +99,25 @@ async function run(api: Context, root: string, action: string, addon: Addon) {
     }
 
     return report;
+  }
+
+  if (action === "clip-place" || action === "clip-verify") {
+    const { track, start, duration, midi } = JSON.parse(process.env.ARCHIE_CLIP ?? "{}");
+
+    if (typeof track !== "string" || !track.trim() || !Number.isFinite(start) || start < 0
+        || typeof midi !== "string") {
+      throw new Error("Missing or invalid clip plan");
+    }
+
+    const data = addon.decodeClip(readFileSync(midi));
+
+    if (data.duration !== duration) {
+      throw new Error("Performance length changed before placement");
+    }
+
+    const report = await placeOrVerify(api, data, track, start, action === "clip-place");
+
+    return { track, ...report };
   }
 
   const data = addon.loadCandidate(root);
@@ -178,32 +170,7 @@ async function run(api: Context, root: string, action: string, addon: Addon) {
     return render(api, root, data, action === "render-bounce" ? "bounce" : "bass");
   }
 
-  const exists = song.tracks.some(track => track.name === destination);
-
-  if (action === "place" && !exists) {
-    const track = await song.createMidiTrack();
-
-    api.withinTransaction(() => {
-      track.name = destination;
-      track.mute = true;
-      track.arm = false;
-    });
-
-    const clip = await track.createMidiClip(start, data.duration);
-
-    api.withinTransaction(() => {
-      clip.name = destination;
-      clip.looping = false;
-      clip.notes = data.notes;
-    });
-
-    // A quiet starting point for audition, with no processing on the reference.
-    if (track.devices.length === 0) {
-      await track.insertDevice("Operator", 0);
-    }
-  }
-
-  return verify(api.application.song, data);
+  return placeOrVerify(api, data, destination, start, action === "place");
 }
 
 export function activate(activation: ActivationContext) {
@@ -216,7 +183,7 @@ export function activate(activation: ActivationContext) {
   const action = process.env.ARCHIE_ACTION ?? "inspect";
 
   const actions = [
-    "inspect", "place", "verify", "render-bass", "render-bounce",
+    "inspect", "place", "verify", "clip-place", "clip-verify", "render-bass", "render-bounce",
     "operator-list", "operator-probe", "operator-sweep", "operator-waves",
     "serum-list", "serum-patch", "serum-reference",
   ];

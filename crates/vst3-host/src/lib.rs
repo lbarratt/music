@@ -1,5 +1,5 @@
 //! Headless, main-thread macOS VST3 instrument hosting for trusted bundles.
-//! One stereo main output, one note bus, static parameter points at preroll.
+//! One stereo main output, one note bus, static edits and stepped probes.
 mod messages;
 mod module;
 mod parameters;
@@ -367,7 +367,7 @@ impl Instrument {
             })
             .collect();
 
-        let (audio, latency) = process::render(&synth.component, phrase, &points)?;
+        let (audio, latency) = process::render(&synth.component, phrase, &points, &[])?;
         let preset = synth.snapshot(id(info.cid))?;
 
         Ok(Render {
@@ -378,4 +378,39 @@ impl Instrument {
             changes,
         })
     }
+
+    /// Probe one parameter per render, keeping the processor alive across steps.
+    /// Points are (phrase-relative frame, normalized value) at block boundaries.
+    /// The controller is not a record of processor automation. No preset is saved.
+    pub fn scan(
+        &self,
+        phrase: &Phrase,
+        preset: &[u8],
+        id: u32,
+        points: &[(usize, f64)],
+    ) -> io::Result<Probe> {
+        let (info, synth) = self.load(Some(preset))?;
+        let parameters = synth.parameters()?;
+        let mut matches = parameters.iter().filter(|p| p.id == id);
+
+        let (Some(parameter), None) = (matches.next(), matches.next()) else {
+            return Err(io::Error::other("Unknown or ambiguous parameter ID"));
+        };
+
+        let schedule = process::schedule(phrase.frames, parameter, points)?;
+
+        let (audio, latency) = process::render(&synth.component, phrase, &[], &schedule)?;
+
+        Ok(Probe {
+            name: text(&info.name),
+            audio,
+            latency,
+        })
+    }
+}
+
+pub struct Probe {
+    pub name: String,
+    pub audio: Vec<[f32; 2]>,
+    pub latency: usize,
 }

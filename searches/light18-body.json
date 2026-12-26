@@ -1,0 +1,35 @@
+{
+  "search": { "budget": 91, "rounds": 5, "initial_step": 0.25 },
+  "validation_from_beat": 17,
+  "weights": {
+    "spectrum": 140,
+    "envelope": 7,
+    "bands": [
+      { "low_hz": 80, "high_hz": 170, "weight": 0.9 },
+      { "low_hz": 170, "high_hz": 250, "weight": 0.45 },
+      { "low_hz": 250, "high_hz": 400, "weight": 0.17 },
+      { "low_hz": 400, "high_hz": 600, "weight": 0.25 },
+      { "low_hz": 600, "high_hz": 2000, "weight": 2.0 }
+    ]
+  },
+  "locked": {
+    "A Fine": 0.59,
+    "B Fine": 0.59,
+    "B Unison": 0.13333333333333333,
+    "B Uni Detune": 0.1,
+    "B Uni Blend": 0.46,
+    "B WT Pos": 0.125,
+    "Mod 20 Amount": 0.45
+  },
+  "parameters": [
+    { "parameter": "Filter 1 Wet", "min": 0.94, "max": 1.0 },
+    { "parameter": "Filter 1 Freq", "min": 0.197, "max": 0.245 },
+    { "parameter": "Filter 1 Res", "min": 0.0, "max": 0.30 },
+    { "parameter": "Filter 1 Drive", "min": 0.0, "max": 0.12 },
+    { "parameter": "Mod 5 Amount", "min": 0.506, "max": 0.524 },
+    { "parameter": "A WT Pos", "min": 0.0, "max": 0.2 },
+    { "parameter": "Bus 1 Vol", "min": 0.425, "max": 0.575 },
+    { "parameter": "Mod 3 Amount", "min": 0.92, "max": 1.0 },
+    { "parameter": "Env 1 Release", "min": 0.20, "max": 0.25 }
+  ]
+}

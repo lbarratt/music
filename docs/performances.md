@@ -1,5 +1,7 @@
 # Replaying a performance
 
+For bounded searches against the reference, see [fitting VST3 parameters](optimisation.md).
+
 Use one JSON file to select the MIDI, tempo, Arrangement range, aligned reference and optional instrument state. Pass it to the renderer and analysis commands together. Run these examples from the repository root after the [build](../README.md). Choose a fresh output directory for each render. All media, presets and Sets stay local.
 
 ## Run Light +18
@@ -19,7 +21,8 @@ Use `--load path/to/other.vstpreset` to change only the state for one render. Th
 
 | Example | What it selects |
 | --- | --- |
-| [light18.json](../performances/light18.json) | Current Serum 2 patch with both Fine controls at +18 cents, edited Pulse velocities and the isolated bass reference |
+| [forward-unison.json](../performances/forward-unison.json) | Current [Short baseline](memories/serum/balance.md#current-baseline) before external processing. Forward Unison, C off, edited Pulse velocities |
+| [light18.json](../performances/light18.json) | Earlier Serum 2 patch with both Fine controls at +18 cents, edited Pulse velocities and the isolated bass reference |
 | [operator.json](../performances/operator.json) | Original all-100 MIDI, tempo and reference for historical comparisons. Operator itself runs in the [Live capture Set](memories/unattended-capture.md) |
 | [discovery.json](../performances/discovery.json) | Serum 2 with the original velocities and the reference used by the frozen articulation experiment |
 | [fabfilter-one.json](../performances/fabfilter-one.json) | Pulse through FabFilter One, initially using its installed default. Supply a saved preset to fix this choice across machines |
@@ -46,6 +49,42 @@ bazel run //:music -- synth render "$run" local/archie/back-to-light \
 - **Check recall** in `report.json`. Compare `changes` against `recalled`, then check `restore_identical` and `max_abs_difference` for the fresh render. A controller can accept a value that the plug-in resets on load. See the [Light +18 measurements](memories/serum/vst3-parameters.md). To audition a saved change in Live, use the resulting `patch.vstpreset` with [set replace](live-set.md) on a new copy.
 
 All three commands take `--load` to override the configured preset. In this Serum version, Fine uses 0.5 for zero cents and 0.59 for +18 cents. A displayed value of 0.01 on B Uni Detune maps to 0.1 normalized. Check the instrument's readback before reusing a value on a different control or version.
+
+## Scan one control
+
+Use `synth batch --scan ID` to screen positions quickly. Supply explicit presets that already contain the sound to probe. The example uses the local [isolated C patches](memories/serum/pulse-c.md) with the first note of Pulse.
+
+```sh
+bank=local/archie/light18/contrast/pulse-c/inputs
+bazel run -c opt //:music -- synth batch performances/light18.json local/new-scan \
+  --scan 1002039 --steps 256 --note-index 0 --gate-blocks 9 --rest-blocks 3 \
+  "$bank/scan158.vstpreset" "$bank/scan160.vstpreset"
+```
+
+The host loads a new instrument per preset. Within a preset it sends a single processor parameter at the start of each step, waits through the rest, then repeats the indexed note at its MIDI velocity. Index zero selects the first note-on. Each step in the mono PCM above lasts 12 × 512 samples at 48 kHz, including the first three blocks of rest. Step `i` starting at zero requests `i / (steps - 1)`. Discrete controls snap to their supported steps. Different requests can give identical audio. The report includes the effective frame count, scan settings and block size. The performance JSON identifies the source clip and tempo. This probe replaces its note schedule.
+
+Check for tails, smoothing, free-running modulation and silence. Confirm finalists with fresh instances using the original performance and saved values. The scan does not write automated values into a snapshot. For parallel work, split presets across independent CLI processes with separate new output directories. Each process hosts its own VST3 on its main thread.
+
+## Export a native Serum preset
+
+Use a VST3 snapshot from Serum 2.1.5 with both processor and controller state. The CLI can consume the output of `synth render`, `synth optimise` or `set extract`. Give it a new filename ending in `.SerumPreset`. Its stem becomes the preset name.
+
+```sh
+bazel run //:music -- synth export-serum \
+  local/archie/light18/forward/zero/patch.vstpreset \
+  "local/archie/Forward Zero.SerumPreset"
+```
+
+Open Serum 2 on a MIDI track and choose **Menu → Load Preset**. For the [Forward tests](memories/serum/forward.md), play the original velocity-edited Pulse MIDI at 174 BPM. The preset contains the patch. Keep the performance MIDI alongside it.
+
+[The Rust exporter](../crates/offline/src/patch/native.rs) combines both XferJson streams, merges matching FX slots by index and drops session-only state. It checks the instrument class, product, version and stream roles. Unsupported layouts or conflicting fields fail. The optional hash is omitted and tags are empty. This operation needs no editor, running plug-in or Ableton session. It never overwrites an existing output. It was tested with the Light +18 family on Serum 2.1.5. Check other versions and patches with external assets separately.
+
+To compare the decoded preset body with the native file saved by Serum on this Mac, run the optional local test.
+
+```sh
+bazel test -c opt //:offline_test --test_env=ARCHIE_TEST_LOCAL="$PWD/local" \
+  --test_arg=--ignored --test_arg=matches_serum_authored_body --test_output=all
+```
 
 ## Configure another clip
 

@@ -26,6 +26,8 @@ To rerun the current bass offline, use `bazel run //:music -- synth render perfo
 
 Start with `bazel run //:music -- set list "path/to/song.als"` to inspect a saved Set without opening Live. Commands require a group. Use `bazel run //:music -- live --help` to list Live operations or see the [command guide](docs/commands.md) for experiment recipes.
 
+See [fitting VST3 parameters](docs/optimisation.md) to optimise a preset against an aligned reference and verify it on reserved audio.
+
 ## Build and test
 
 The project uses `rules_rs` on Apple Silicon. Cargo manifests and the lockfile supply Rust dependencies. For longer experiments, use `bazel run -c opt //:music -- …` to run the optimised build.

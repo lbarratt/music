@@ -1,3 +1,4 @@
+pub mod midi;
 pub mod set;
 
 use clap::{Subcommand, ValueEnum};
@@ -29,6 +30,15 @@ pub enum Live {
     /// Place the muted candidate if absent, then verify.
     Place,
 
+    /// Verify a performance on a named lab track. Use --place to create it muted if absent.
+    Clip {
+        performance: PathBuf,
+        #[arg(long)]
+        track: String,
+        #[arg(long)]
+        place: bool,
+    },
+
     /// Render an existing audio track from 66.3.1 to 74.4.1 via the SDK.
     Render { target: Target },
 }
@@ -40,8 +50,16 @@ pub enum Target {
 }
 
 impl Live {
-    pub fn action(self) -> Action {
-        match self {
+    pub fn run(self, workspace: &Path, live: &Path) -> io::Result<Value> {
+        let action = match self {
+            Self::Clip {
+                performance,
+                track,
+                place,
+            } => {
+                return music_live::run_clip(workspace, live, &performance, &track, place);
+            }
+
             Self::Inspect => Action::Inspect,
             Self::SerumList => Action::SerumList,
             Self::SerumPatch => Action::SerumPatch,
@@ -53,7 +71,9 @@ impl Live {
                 Target::Bass => Action::RenderBass,
                 Target::Bounce => Action::RenderBounce,
             },
-        }
+        };
+
+        music_live::run(workspace, live, action)
     }
 }
 
@@ -126,6 +146,29 @@ fn parse_edit(input: &str) -> Result<(String, f64), String> {
 
 #[derive(Subcommand)]
 pub enum Synth {
+    /// Export a Serum 2.1.5 VST3 snapshot to a new native .SerumPreset file.
+    ExportSerum {
+        source: PathBuf,
+
+        /// The filename without its extension becomes the displayed preset name.
+        output: PathBuf,
+    },
+
+    /// Fit VST3 parameters to a reference with a bounded, reproducible search.
+    Optimise {
+        performance: PathBuf,
+
+        /// JSON search bounds, score weights and evaluation budget.
+        config: PathBuf,
+
+        /// New directory for trials, WAVs, VST3 presets and recall checks.
+        output: PathBuf,
+
+        /// Override the configured base preset.
+        #[arg(long)]
+        load: Option<PathBuf>,
+    },
+
     /// List the loaded VST3 controller's parameter IDs, flags and current values.
     Parameters {
         performance: PathBuf,
@@ -179,6 +222,24 @@ pub enum Synth {
     Batch {
         performance: PathBuf,
         output: PathBuf,
+
+        /// Step one VST3 parameter ID from 0 to 1 on a repeated MIDI probe.
+        #[arg(long)]
+        scan: Option<u32>,
+
+        #[arg(long, requires = "scan", default_value_t = 256)]
+        steps: usize,
+
+        /// Zero-based note-on index in the performance.
+        #[arg(long, requires = "scan", default_value_t = 0)]
+        note_index: usize,
+
+        #[arg(long, requires = "scan", default_value_t = 9)]
+        gate_blocks: usize,
+
+        /// Allow this many blocks for the control to settle before every note.
+        #[arg(long, requires = "scan", default_value_t = 3)]
+        rest_blocks: usize,
 
         #[arg(required = true)]
         presets: Vec<PathBuf>,
@@ -261,6 +322,27 @@ impl Synth {
         };
 
         match self {
+            Self::ExportSerum { source, output } => {
+                music_live::serum::export(&workspace.join(source), &workspace.join(output))
+            }
+
+            Self::Optimise {
+                performance,
+                config,
+                output,
+                load,
+            } => {
+                let run = inputs(Some(performance))?;
+                let source = load.map(|path| workspace.join(path));
+
+                music_live::optimise::run(
+                    &run,
+                    &workspace.join(config),
+                    source.as_deref(),
+                    &workspace.join(output),
+                )
+            }
+
             Self::Probe {
                 performance,
                 output,
@@ -312,11 +394,24 @@ impl Synth {
                 performance,
                 output,
                 presets,
+                scan,
+                steps,
+                note_index,
+                gate_blocks,
+                rest_blocks,
             } => {
                 let run = inputs(Some(performance))?;
                 let files: Vec<_> = presets.iter().map(|path| workspace.join(path)).collect();
 
-                music_live::render::batch(&run, &files, &workspace.join(output))
+                let scan = scan.map(|parameter| music_live::render::Scan {
+                    parameter,
+                    steps,
+                    note_index,
+                    gate_blocks,
+                    rest_blocks,
+                });
+
+                music_live::render::render_batch(&run, &files, &workspace.join(output), scan)
             }
 
             Self::LayerBank {

@@ -1,0 +1,7 @@
+{
+  "midi": "../local/archie/poly/Core.mid",
+  "reference": "../local/archie/poly/Others-48k.wav",
+  "bpm": 174,
+  "start_beat": 262,
+  "end_beat": 295
+}

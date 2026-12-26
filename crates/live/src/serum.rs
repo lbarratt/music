@@ -363,3 +363,23 @@ pub fn layer_bank(
 
     Ok(json!({"path":folder, "count":donors.len()}))
 }
+
+/// Convert saved state only. No installed audio unit or open editor required.
+pub fn export(source: &Path, output: &Path) -> io::Result<Value> {
+    use std::io::Write;
+
+    if output.extension().and_then(|e| e.to_str()) != Some("SerumPreset") {
+        return Err(io::Error::other("Use a new .SerumPreset output path"));
+    }
+
+    let name = output
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| io::Error::other("Invalid preset filename"))?;
+
+    let native = music_offline::serum_preset(&fs::read(source)?, name)?;
+
+    fs::File::create_new(output)?.write_all(&native)?;
+
+    Ok(json!({"source": source, "path": output, "name": name, "bytes": native.len()}))
+}

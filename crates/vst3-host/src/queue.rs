@@ -1,4 +1,4 @@
-//! Immutable IParameterChanges for the start of the preroll. Each parameter
+//! Immutable IParameterChanges for one processing block. Each parameter
 //! has one point at offset zero. The host owns the queues through process().
 use super::*;
 

@@ -3,6 +3,7 @@ pub mod audition;
 pub mod capture;
 pub mod comparison;
 pub mod lab;
+pub mod optimise;
 pub mod probe;
 pub mod render;
 pub mod serum;
@@ -22,6 +23,8 @@ pub enum Action {
     Inspect,
     Verify,
     Place,
+    VerifyClip,
+    PlaceClip,
     RenderBass,
     RenderBounce,
     OperatorList,
@@ -39,6 +42,8 @@ impl Action {
             Self::Inspect => "inspect",
             Self::Verify => "verify",
             Self::Place => "place",
+            Self::VerifyClip => "clip-verify",
+            Self::PlaceClip => "clip-place",
             Self::RenderBass => "render-bass",
             Self::RenderBounce => "render-bounce",
             Self::OperatorList => "operator-list",
@@ -166,6 +171,51 @@ fn execute(mut command: Command, action: Action, timeout: Duration) -> io::Resul
 /// Place creates a track. Probe and sweeps temporarily edit Operator.
 /// SerumPatch and SerumReference leave the selected bass source active.
 pub fn run(workspace: &Path, live: &Path, action: Action) -> io::Result<Value> {
+    host(workspace, live, action, None)
+}
+
+/// Pass an explicitly selected performance to the checked lab. Verification
+/// is read-only. Placement only creates an absent track, never replaces one.
+pub fn run_clip(
+    workspace: &Path,
+    live: &Path,
+    performance: &Path,
+    track: &str,
+    place: bool,
+) -> io::Result<Value> {
+    let plan = clip_plan(performance, track)?;
+
+    let action = if place {
+        Action::PlaceClip
+    } else {
+        Action::VerifyClip
+    };
+
+    host(workspace, live, action, Some(plan))
+}
+
+fn clip_plan(file: &Path, track: &str) -> io::Result<Value> {
+    if track.trim().is_empty() || track != track.trim() || track.chars().any(char::is_control) {
+        return Err(io::Error::other(
+            "Expected a nonempty track name without padding",
+        ));
+    }
+
+    let input = music_performance::Performance::load(file)?;
+
+    if input.bpm != f64::from(lab::BPM) {
+        return Err(io::Error::other("Performance and lab tempos differ"));
+    }
+
+    Ok(serde_json::json!({
+        "track": track,
+        "start": input.start_beat,
+        "duration": input.clip.duration_beats(),
+        "midi": input.midi.canonicalize()?,
+    }))
+}
+
+fn host(workspace: &Path, live: &Path, action: Action, plan: Option<Value>) -> io::Result<Value> {
     let workspace = workspace.canonicalize()?;
     let extension = workspace.join("extension");
     let root = workspace.join("local");
@@ -193,6 +243,12 @@ pub fn run(workspace: &Path, live: &Path, action: Action) -> io::Result<Value> {
     fs::create_dir_all(&temp)?;
 
     let mut command = Command::new(node);
+
+    command.env_remove("ARCHIE_CLIP");
+
+    if let Some(plan) = plan {
+        command.env("ARCHIE_CLIP", plan.to_string());
+    }
 
     command
         .current_dir(extension)
@@ -237,6 +293,52 @@ mod tests {
 
         assert_eq!(verify.response(line).unwrap().unwrap()["notes"], 19);
         assert!(Action::Place.response(line).unwrap().is_err());
+    }
+
+    #[test]
+    fn placement_requires_a_valid_name_and_matching_performance() {
+        let missing = Path::new("absent.json");
+
+        for name in ["", " ", " pad", "pad\n"] {
+            assert!(
+                clip_plan(missing, name)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("track name")
+            );
+        }
+
+        assert!(
+            Action::VerifyClip
+                .validate(r#"{"action":"clip-place"}"#)
+                .is_err()
+        );
+    }
+
+    #[test]
+    #[ignore = "Requires ARCHIE_TEST_LOCAL and the local poly transcription"]
+    fn poly_performance_resolves_the_arrangement_and_editable_midi() -> io::Result<()> {
+        let local = std::path::PathBuf::from(std::env::var_os("ARCHIE_TEST_LOCAL").unwrap());
+        let config = local
+            .parent()
+            .unwrap()
+            .join("performances/others-poly.json");
+        let plan = clip_plan(&config, "Keys")?;
+
+        assert_eq!(plan["track"], "Keys");
+        assert_eq!(plan["start"], 262.0);
+        assert_eq!(plan["duration"], 33.0);
+        assert_eq!(
+            plan["midi"],
+            local.join("archie/poly/Core.mid").to_str().unwrap()
+        );
+
+        let performance = music_performance::Performance::load(&config)?;
+        let audio = music_audio::read_stereo(&performance.reference, music_performance::RATE)?;
+
+        assert_eq!(performance.phrase()?.frames, audio.len());
+
+        Ok(())
     }
 
     #[test]

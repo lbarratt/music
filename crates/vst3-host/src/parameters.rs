@@ -54,7 +54,7 @@ impl Instance {
             .ok_or_else(|| io::Error::other("No VST3 edit controller"))
     }
 
-    fn parameters(&self) -> io::Result<Vec<Parameter>> {
+    pub(super) fn parameters(&self) -> io::Result<Vec<Parameter>> {
         let controller = self.controller()?;
         let count = unsafe { controller.getParameterCount() };
 
@@ -321,6 +321,33 @@ mod tests {
         assert_eq!(p.change(0.59).unwrap().normalized, 0.5);
         assert_eq!(p.change(1.0).unwrap().normalized, 1.0);
         assert_eq!(p.change(0.0).unwrap().normalized, 0.0);
+    }
+
+    #[test]
+    fn scan_points_are_ordered_aligned_and_validated() {
+        let mut p = parameter(19, "Scan");
+        p.steps = 4;
+
+        let points = process::schedule(2 * BLOCK, &p, &[(0, 0.0), (BLOCK, 0.59)]).unwrap();
+
+        assert_eq!(points[1].0, BLOCK);
+        assert_eq!(points[1].1.id, 19);
+        assert_eq!(points[1].1.normalized, 0.5);
+
+        for invalid in [
+            vec![],
+            vec![(0, 0.0), (0, 1.0)],
+            vec![(BLOCK, 1.0), (0, 0.0)],
+            vec![(BLOCK + 1, 0.0)],
+            vec![(2 * BLOCK, 0.0)],
+            vec![(0, f64::NAN)],
+        ] {
+            assert!(process::schedule(2 * BLOCK, &p, &invalid).is_err());
+        }
+
+        p.read_only = true;
+
+        assert!(process::schedule(BLOCK, &p, &[(0, 0.0)]).is_err());
     }
 
     #[test]

@@ -27,6 +27,10 @@ enum Command {
     #[command(subcommand)]
     Live(Live),
 
+    /// Convert notes-only MIDI and editable tick-based JSON.
+    #[command(subcommand)]
+    Midi(cli::midi::Midi),
+
     /// Build and control the Max capture device.
     #[command(subcommand)]
     Max(Max),
@@ -119,8 +123,9 @@ fn main() -> ExitCode {
     );
 
     let outcome = match cli.action {
+        Command::Midi(task) => task.run(),
         Command::Set(task) => task.run(&workspace),
-        Command::Live(task) => sdk(task.action()),
+        Command::Live(task) => task.run(&workspace, &live),
         Command::Max(task) => task.run(&workspace, &live),
         Command::Synth(task) => task.run(&workspace),
         Command::Experiment(task) => task.run(&workspace, cli.json),
@@ -181,6 +186,13 @@ mod tests {
 
     #[test]
     fn groups_parse_their_options_and_global_flags() {
+        let clip = parse("music live clip input.json --track Keys");
+
+        assert!(matches!(
+            clip.action,
+            Command::Live(Live::Clip { place: false, .. })
+        ));
+
         let synth = parse("music synth serum folder --steps 14 --json");
         let experiment = parse("music --json experiment pitch");
 
@@ -244,6 +256,8 @@ mod tests {
             assert!(Cli::try_parse_from(args.into_iter().chain([bad])).is_err());
         }
 
+        parse("music synth export-serum source.vstpreset new.SerumPreset");
+        parse("music synth optimise perf.json search.json out --load start.vstpreset");
         parse("music synth parameters perf.json --filter Fine --output summary.json");
         parse("music synth probe perf.json out --load light.vstpreset --filter 1001005");
     }
@@ -253,6 +267,7 @@ mod tests {
         for args in [
             "synth tables --performance perf.json",
             "synth batch perf.json output",
+            "synth optimise perf.json search.json",
             "experiment timbre --performance perf.json",
             "experiment timbre --performance perf.json --reference r.wav take.wav",
             "experiment pitch --key 30",

@@ -1,7 +1,10 @@
 //! Serum 2.1.5 on macOS. The host containers are standard, the processor
 //! schema is version-specific. Only edit simple file-backed WTs in that version.
+mod native;
+
 use ciborium::Value;
 use music_vst3::{ClassId, State};
+pub use native::serum_preset;
 use ruzstd::{
     decoding::StreamingDecoder,
     encoding::{CompressionLevel, compress_to_vec},
@@ -63,13 +66,27 @@ fn field<'a>(map: &'a mut Value, key: &str) -> io::Result<&'a mut Value> {
 }
 
 #[derive(Clone)]
-struct Processor {
+struct XferState {
     header: serde_json::Value,
     body: Value,
 }
 
-impl Processor {
+impl XferState {
     fn decode(bytes: &[u8]) -> io::Result<Self> {
+        Self::component(bytes, "processor")
+    }
+
+    fn component(bytes: &[u8], expected: &str) -> io::Result<Self> {
+        let stream = Self::read(bytes)?;
+
+        if stream.header["component"] != expected {
+            return Err(invalid());
+        }
+
+        Ok(stream)
+    }
+
+    fn read(bytes: &[u8]) -> io::Result<Self> {
         let mut input = bytes.strip_prefix(b"XferJson\0").ok_or_else(invalid)?;
 
         let mut length = [0; 8];
@@ -83,7 +100,6 @@ impl Processor {
 
         if len > LIMIT
             || length[4..] != 2u32.to_le_bytes()
-            || header["component"] != "processor"
             || header["product"] != "Serum2"
             || header["productVersion"] != "2.1.5"
         {
@@ -113,6 +129,10 @@ impl Processor {
         let header = serde_json::to_vec(&self.header)?;
         let mut payload = Vec::new();
         ciborium::into_writer(&self.body, &mut payload).map_err(io::Error::other)?;
+
+        if payload.len() > LIMIT {
+            return Err(invalid());
+        }
 
         let mut out = b"XferJson\0".to_vec();
         out.extend((header.len() as u64).to_le_bytes());
@@ -220,7 +240,7 @@ impl Patch {
     }
 
     pub fn table(&self, index: u8) -> io::Result<String> {
-        let mut processor = Processor::decode(self.chunk(PROCESSOR)?)?;
+        let mut processor = XferState::decode(self.chunk(PROCESSOR)?)?;
         let path = field(processor.oscillator(index)?, "relativePathToWT")?;
 
         path.as_text().map(str::to_owned).ok_or_else(invalid)
@@ -231,7 +251,7 @@ impl Patch {
             return Err(io::Error::other(format!("Unknown factory table {name}")));
         }
 
-        let mut processor = Processor::decode(self.chunk(PROCESSOR)?)?;
+        let mut processor = XferState::decode(self.chunk(PROCESSOR)?)?;
         processor.choose_file(index, name)?;
 
         let data = processor.encode()?;
@@ -255,7 +275,7 @@ impl Patch {
     /// Import both Serum 2 VST3 streams into an AU template from this installation.
     pub fn import_vst(&mut self, bytes: &[u8]) -> io::Result<()> {
         let (processor, controller) = vst_chunks(bytes)?;
-        Processor::decode(processor)?;
+        XferState::decode(processor)?;
 
         if !controller.starts_with(b"XferJson\0") {
             return Err(invalid());
@@ -289,7 +309,7 @@ pub fn vst_bank(template: &[u8]) -> io::Result<Vec<BankEntry>> {
     factory_tables()?
         .into_iter()
         .map(|name| {
-            let mut state = Processor::decode(processor)?;
+            let mut state = XferState::decode(processor)?;
             state.choose_file(0, &name)?;
 
             let positions = state.positions(controller)?;
@@ -306,11 +326,11 @@ pub fn vst_bank(template: &[u8]) -> io::Result<Vec<BankEntry>> {
 /// Emit the pair and B alone for parallel processing with the original A.
 pub fn vst_layer(base: &[u8], donor: &[u8]) -> io::Result<(Vec<u8>, Vec<u8>)> {
     let (processor, controller) = vst_chunks(base)?;
-    let mut pair = Processor::decode(processor)?;
-    let mut source = Processor::decode(vst_chunks(donor)?.0)?;
+    let mut pair = XferState::decode(processor)?;
+    let mut source = XferState::decode(vst_chunks(donor)?.0)?;
     *pair.oscillator(1)? = source.oscillator(0)?.clone();
 
-    let enable = |state: &mut Processor, key: &str, value: f64| -> io::Result<()> {
+    let enable = |state: &mut XferState, key: &str, value: f64| -> io::Result<()> {
         let osc = field(&mut state.body, key)?;
         let params = field(osc, "plainParams")?
             .as_map_mut()
@@ -368,7 +388,7 @@ mod tests {
         })
         .unwrap();
 
-        let data = Processor { header, body }.encode().unwrap();
+        let data = XferState { header, body }.encode().unwrap();
         let mut dict = plist::Dictionary::new();
 
         for (key, id) in [
@@ -391,14 +411,14 @@ mod tests {
     #[test]
     fn layer_preserves_a_and_copies_the_donor_position_into_b() {
         let patch = fixture();
-        let init = Processor::decode(patch.chunk(PROCESSOR).unwrap()).unwrap();
+        let init = XferState::decode(patch.chunk(PROCESSOR).unwrap()).unwrap();
         let controller = patch.chunk(CONTROLLER).unwrap();
         let bank = init.positions(controller).unwrap();
         let (both, solo) = vst_layer(&bank[0], &bank[4]).unwrap();
 
         for (preset, isolated) in [(&both, false), (&solo, true)] {
             let (data, other) = vst_chunks(preset).unwrap();
-            let mut state = Processor::decode(data).unwrap();
+            let mut state = XferState::decode(data).unwrap();
 
             assert_eq!(other, controller);
 
@@ -411,7 +431,7 @@ mod tests {
                 );
             }
 
-            let enable = |state: &mut Processor, key| {
+            let enable = |state: &mut XferState, key| {
                 let osc = field(&mut state.body, key).unwrap();
                 let params = field(osc, "plainParams").unwrap();
 
@@ -429,7 +449,7 @@ mod tests {
     #[test]
     fn bank_fixes_phase_and_encodes_both_endpoints() {
         let patch = fixture();
-        let init = Processor::decode(patch.chunk(PROCESSOR).unwrap()).unwrap();
+        let init = XferState::decode(patch.chunk(PROCESSOR).unwrap()).unwrap();
         let controller = patch.chunk(CONTROLLER).unwrap();
         let bank = init.positions(controller).unwrap();
 
@@ -437,7 +457,7 @@ mod tests {
 
         for (index, expected) in [(0, 1.0), (4, 128.5), (8, 256.0)] {
             let (data, other) = vst_chunks(&bank[index]).unwrap();
-            let mut state = Processor::decode(data).unwrap();
+            let mut state = XferState::decode(data).unwrap();
             let params = field(state.oscillator(0).unwrap(), "plainParams").unwrap();
 
             assert_eq!(controller, other);
@@ -488,7 +508,7 @@ mod tests {
             assert!(vst_chunks(&damaged).is_err());
         }
 
-        assert!(Processor::decode(b"XferJson\0short").is_err());
+        assert!(XferState::decode(b"XferJson\0short").is_err());
         assert!(Patch::parse(&bytes).is_err());
     }
 }

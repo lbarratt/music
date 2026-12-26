@@ -138,10 +138,34 @@ fn buffers(pointers: &mut [Vec<*mut f32>], silent: bool) -> Vec<AudioBusBuffers>
         .collect()
 }
 
+pub(super) fn schedule(
+    frames: usize,
+    parameter: &Parameter,
+    points: &[(usize, f64)],
+) -> io::Result<Vec<(usize, Change)>> {
+    if points.is_empty() || points.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
+        return Err(io::Error::other("Expected strictly increasing scan points"));
+    }
+
+    points
+        .iter()
+        .map(|&(frame, value)| {
+            if frame >= frames || frame % BLOCK != 0 {
+                return Err(io::Error::other(
+                    "Scan point outside phrase or between blocks",
+                ));
+            }
+
+            Ok((frame, parameter.change(value)?))
+        })
+        .collect()
+}
+
 pub fn render(
     component: &ComPtr<IComponent>,
     phrase: &Phrase,
     changes: &[Change],
+    schedule: &[(usize, Change)],
 ) -> io::Result<(Vec<[f32; 2]>, usize)> {
     let processor = component
         .cast::<IAudioProcessor>()
@@ -184,7 +208,7 @@ pub fn render(
             return Err(io::Error::other("Excessive VST3 latency"));
         }
 
-        let automation = queue::input(changes);
+        let mut pending = schedule.iter().peekable();
         let mut input_pointers = inputs.pointers();
         let mut audio = Vec::with_capacity(phrase.frames);
         let mut notes = phrase.events.iter().copied().peekable();
@@ -194,6 +218,14 @@ pub fn render(
         let end = start + phrase.frames;
 
         for first in (0..=end).step_by(BLOCK) {
+            let automation = if first == 0 {
+                queue::input(changes)
+            } else if let Some((_, change)) = pending.next_if(|(at, _)| first == PREROLL + at) {
+                queue::input(std::slice::from_ref(change))
+            } else {
+                None
+            };
+
             let mut events = Vec::new();
 
             while let Some(&(frame, status, key, velocity)) = notes.peek() {
@@ -247,11 +279,7 @@ pub fn render(
                     ins.as_mut_ptr()
                 },
                 outputs: outs.as_mut_ptr(),
-                inputParameterChanges: if first == 0 {
-                    automation.as_ref().map_or(null_mut(), ComPtr::as_ptr)
-                } else {
-                    null_mut()
-                },
+                inputParameterChanges: automation.as_ref().map_or(null_mut(), ComPtr::as_ptr),
                 outputParameterChanges: null_mut(),
                 inputEvents: events.as_ptr(),
                 outputEvents: null_mut(),

@@ -6,6 +6,27 @@ Run from the repo root after the [Bazel build](../README.md). In these examples,
 
 Use [offline Set editing](live-set.md) to inspect an existing Set, extract VST3 state and apply a preset to a new copy. These commands operate on explicit file paths. The workflows below use local Archie recordings, instruments or the SDK.
 
+## Editable MIDI
+
+Convert single-track, single-channel, notes-only MIDI to editable JSON and back. The fields `length`, `start` and `duration` are integer ticks at the file's `ppq`. Each note also has `pitch` and `velocity`. Use new output paths. The decoder skips metadata, including tempo. The encoder writes one tempo and preserves leading and trailing rests.
+
+```sh
+music midi decode local/archie/poly/Core.mid local/archie/poly/edit.json
+music midi encode local/archie/poly/edit.json local/archie/poly/edit.mid --bpm 174
+music midi retrigger local/archie/poly/stabs/Steps.mid local/archie/poly/stabs/cuts.json local/archie/poly/stabs/new-hits.mid --bpm 174
+```
+
+The last command splits every held key at the supplied absolute tick positions. Use a strictly increasing JSON array in the source PPQ. Existing attacks, releases, pitch, velocity and rests survive. The [poly synth comparison](memories/others-stabs.md) uses measured subdivisions within each sounding region.
+
+The [Others test case](memories/others-poly.md) uses a [performance file](../performances/others-poly.json). For the SDK, rebuild the extension and use the [Beta host setup](memories/live-beta.md) with a stopped copy of the lab containing the four original stems.
+
+```sh
+music live clip performances/others-poly.json --track "Poly Review" --place
+music live clip performances/others-poly.json --track "Poly Review"
+```
+
+The first command creates a muted, unarmed MIDI track with Operator if absent. Existing tracks only get verified. Omit `--place` for read-only verification. Mismatched clips and duplicate track names fail. The host reads the performance's MIDI and start beat, checks the span and requires the lab tempo. Instrument presets are outside this command. Inspect the Set before retrying any failed write. The SDK can leave a partially created track.
+
 ## Running Live and Max
 
 For [Light +18](memories/performance-replay.md), open the stopped lab audition Set and follow the [Beta host setup](memories/live-beta.md). Use `music live serum-list` for the parameter inventory, `music live serum-reference` for the original bass or `music live serum-patch` for Serum. The last two change the bass track activators in the open Set. They leave the transport stopped. The current Serum template exposed only Device On.
@@ -43,6 +64,10 @@ Add `--whole-phrase` to `music experiment pluck` to [extend A and T to all 19 no
 Use `music operator waves` in the capture Set to [sweep Operator saws with A held fixed](memories/bass/operator-waves.md). Run `music experiment waves <report.json> local/archie/new-waves` offline to export dry, filtered and combined WAVs.
 
 ## Synth experiments
+
+Use `music synth export-serum input.vstpreset "New patch.SerumPreset"` for [native Serum 2.1.5 export](performances.md#export-a-native-serum-preset) from a saved VST3 state.
+
+Use `music synth optimise performances/light18.json searches/light18-balanced.json NEW_DIR` for a [bounded VST3 parameter search](optimisation.md).
 
 Use `music synth parameters performances/light18.json --filter "B Uni"` to read Serum directly. Use `music synth probe performances/light18.json NEW_DIR --filter Fine` to measure each matching control independently. Use `music synth render performances/light18.json NEW_DIR --set "B Uni Blend=0.5"` to keep an edited preset and WAV. See [VST3 controls](performances.md#inspect-and-edit-vst3-controls) and [Light +18 results](memories/serum/vst3-parameters.md).
 

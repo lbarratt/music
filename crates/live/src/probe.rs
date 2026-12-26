@@ -1,6 +1,6 @@
 //! Isolated one-control VST3 trials. Test the controller, audio response and
 //! saved parameter value independently. Never apply edits to the live Set.
-use crate::render;
+use crate::render::{self, difference};
 use music_performance::{Performance, Phrase};
 use music_vst3_host::{Applied, Instrument, Parameter};
 use serde::Serialize;
@@ -26,28 +26,6 @@ struct Response {
     max_abs_difference: f32,
     rms_difference: f64,
     replay_max_abs_difference: Option<f32>,
-}
-
-fn difference(a: &[[f32; 2]], b: &[[f32; 2]]) -> io::Result<(f32, f64)> {
-    if a.is_empty() || a.len() != b.len() {
-        return Err(io::Error::other("Inconsistent VST3 trial lengths"));
-    }
-
-    let mut peak = 0.0_f32;
-    let mut energy = 0.0;
-
-    for (&x, &y) in a.as_flattened().iter().zip(b.as_flattened()) {
-        let diff = (x - y).abs();
-
-        if !diff.is_finite() {
-            return Err(io::Error::other("Non-finite VST3 difference"));
-        }
-
-        peak = peak.max(diff);
-        energy += f64::from(diff).powi(2);
-    }
-
-    Ok((peak, (energy / a.as_flattened().len() as f64).sqrt()))
 }
 
 fn target(value: f64, steps: i32) -> f64 {

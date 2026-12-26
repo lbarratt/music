@@ -2,7 +2,11 @@
 
 ## Resume Archie
 
-Luke accepted [Serum 2 Light +18](serum/pulse-light.md) as the working bass. Use that note for the native preset, performance MIDI, stem comparison and the separate audition Set. Further tuning can wait.
+Luke parked the bass at Short. Start with [Others upper voices and eighths](others-stabs.md) for the current listening pass. The [first poly transcription](others-poly.md) covers the same 33 beats. Read the [MIDI tooling notes](../commands.md#editable-midi) for export, retriggering, placement and verification.
+
+Open [Archie Short - Stems](../../local/Archie%20Lab%20Project/Archie%20Short%20-%20Stems.als) for the in-context comparison. Track 8 plays Short. Track 7 holds the original bass. See the [audition setup](serum/balance.md#current-baseline) before changing the patch.
+
+If revisiting the bass, use [forward-unison.json](../../performances/forward-unison.json) for the editable synth and Pulse MIDI. The [Filter 2 study](serum/alloy-source.md) closes the C experiments. Keep [Forward 0](serum/forward.md) as the earlier baseline. See [learning from comparisons](listening.md) for the proposed optimiser approach. [Serum 2 Light +18](serum/pulse-light.md) documents the earlier audition Set.
 
 - [Archie handoff](archie.md) identifies the original project, source files, sample rates and 174 BPM grid. Check it before aligning audio.
 - [Bass transcription](bass-review.md) records the first 19-note clip and hearing checks. Read before revising pitch or timing.

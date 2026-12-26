@@ -6,6 +6,7 @@ members = [
     "crates/live",
     "crates/live-set",
     "crates/offline",
+    "crates/optimise",
     "crates/performance",
     "crates/timbre",
     "crates/vst3",

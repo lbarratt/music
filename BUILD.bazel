@@ -7,7 +7,7 @@ rust_library(
     name = "music_clip",
     srcs = glob(["crates/clip/src/*.rs"]),
     crate_root = "crates/clip/src/lib.rs",
-    deps = ["@crates//midly"],
+    deps = ["@crates//midly", "@crates//serde"],
 )
 
 rust_test(
@@ -63,7 +63,7 @@ rust_test(
 
 rust_library(
     name = "music_offline",
-    srcs = glob(["crates/offline/src/*.rs"]),
+    srcs = glob(["crates/offline/src/**/*.rs"]),
     crate_root = "crates/offline/src/lib.rs",
     deps = [
         ":music_performance",
@@ -90,6 +90,7 @@ rust_library(
         ":music_audio",
         ":music_clip",
         ":music_offline",
+        ":music_optimise",
         ":music_performance",
         ":music_timbre",
         ":music_vst3",
@@ -123,6 +124,7 @@ rust_binary(
     srcs = ["crates/live/src/main.rs"] + glob(["crates/live/src/cli/*.rs"]),
     crate_root = "crates/live/src/main.rs",
     deps = [
+        ":music_clip",
         ":music_live",
         ":music_live_set",
         ":music_performance",
@@ -176,4 +178,17 @@ rust_test(
     name = "vst3_host_test",
     size = "small",
     crate = ":music_vst3_host",
+)
+
+rust_library(
+    name = "music_optimise",
+    srcs = glob(["crates/optimise/src/*.rs"]),
+    crate_root = "crates/optimise/src/lib.rs",
+    deps = ["@crates//serde"],
+)
+
+rust_test(
+    name = "optimise_test",
+    size = "small",
+    crate = ":music_optimise",
 )

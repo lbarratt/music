@@ -1,6 +1,6 @@
 # Archie project handoff
 
-Luke accepted [Serum 2 Light +18](serum/pulse-light.md) as the working bass. Keep the chosen patch and performance together. The [project index](README.md) distinguishes the audition Set from the earlier lab and capture Sets.
+The working bass is [Short with oscillator C off](serum/balance.md#current-baseline). Use Archie Short - Stems for playback with the original stems. [Serum 2 Light +18](serum/pulse-light.md) documents the previous Set. The [project index](README.md) distinguishes the audition Set from the earlier lab and capture Sets.
 
 ## Source of truth
 

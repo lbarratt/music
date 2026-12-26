@@ -1,6 +1,10 @@
 # Serum 2 experiments
 
-Start with [Light +18](pulse-light.md) to recall the current preset and audition Set. See [VST3 parameters](vst3-parameters.md) for the direct control inventory, recall tests and limits of the offline host. The earlier trials explain how the sound developed.
+Start with [Short and Forward Unison](balance.md#current-baseline). Luke chose to remove oscillator C entirely. The earlier [Forward Unison comparison](contrast.md#listening-results) covers the editable synth. [Forward 0](forward.md) records tuning and attack. [Width and FM](texture.md#listening-results) and [C♯1 pitch](c-sharp.md) cover the previous listening tests. [Parameter optimisation](optimisation.md) covers the search that produced Forward.
+
+The oscillator C experiments are historical. [Wavetable discovery](pulse-c.md) covers the 73,728-position scan, [warp modes](warp-c.md) covers FM and parallel workers, [Alloy envelopes](alloy-shape.md) separates volume and FM, and [Filter 2](alloy-source.md) compares the audible and modulation paths. See [noise](balance.md#serum-noise-sweep) for the rejected noise layers.
+
+Use [Light +18](pulse-light.md) to recall the earlier audition Set. See [VST3 parameters](vst3-parameters.md) for the direct control inventory, recall tests and limits of the offline host. The earlier trials explain how the sound developed.
 
 ## Render and choose oscillators
 
