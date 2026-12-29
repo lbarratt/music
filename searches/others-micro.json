@@ -1,0 +1,21 @@
+{
+  "stage": "Micro",
+  "control": "Frequency",
+  "envelope": {
+    "min": 0.2,
+    "max": 1.0,
+    "search": { "budget": 161, "rounds": 6, "initial_step": 0.25 }
+  },
+  "weights": {
+    "spectrum": 4.0,
+    "envelope": 0.15,
+    "bands": [
+      { "low_hz": 250, "high_hz": 500, "weight": 0.1 },
+      { "low_hz": 500, "high_hz": 1000, "weight": 0.15 },
+      { "low_hz": 1000, "high_hz": 2000, "weight": 0.2 },
+      { "low_hz": 2000, "high_hz": 4000, "weight": 0.25 },
+      { "low_hz": 4000, "high_hz": 8000, "weight": 0.2 },
+      { "low_hz": 8000, "high_hz": 12000, "weight": 0.1 }
+    ]
+  }
+}

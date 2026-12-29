@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 flate2.workspace = true
+music_clip = { path = "../clip" }
 music_vst3 = { path = "../vst3" }
 roxmltree.workspace = true
 tempfile.workspace = true

@@ -1,5 +1,7 @@
 //! Deterministic, bounded search for an expensive scalar objective.
 //! The callback owns evaluation and logging. No audio or host dependencies.
+pub mod envelope;
+
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, io};
 

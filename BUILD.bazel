@@ -1,7 +1,11 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@rules_rs//rs:rust_binary.bzl", "rust_binary")
 load("@rules_rs//rs:rust_library.bzl", "rust_library")
 load("@rules_rs//rs:rust_shared_library.bzl", "rust_shared_library")
 load("@rules_rs//rs:rust_test.bzl", "rust_test")
+
+npm_link_all_packages(name = "node_modules")
 
 rust_library(
     name = "music_clip",
@@ -48,6 +52,7 @@ rust_library(
     srcs = glob(["crates/live-set/src/*.rs"]),
     crate_root = "crates/live-set/src/lib.rs",
     deps = [
+        ":music_clip",
         ":music_vst3",
         "@crates//flate2",
         "@crates//roxmltree",
@@ -82,12 +87,68 @@ rust_test(
     crate = ":music_offline",
 )
 
+js_test(
+    name = "lanes_test",
+    size = "small",
+    copy_data_to_bin = False,
+    data = ["crates/bridge/src/lanes.mjs", "crates/bridge/src/roll.mjs"],
+    entry_point = "crates/bridge/src/lanes.test.mjs",
+)
+
+rust_library(
+    name = "music_bridge",
+    compile_data = [
+        "crates/bridge/src/bridge.html",
+        "crates/bridge/src/lanes.mjs",
+        "crates/bridge/src/roll.mjs",
+        "//packages/player-client:client",
+    ],
+    rustc_env = {"PLAYER_CLIENT": "$(execpath //packages/player-client:client)"},
+    srcs = glob(["crates/bridge/src/*.rs"]),
+    crate_root = "crates/bridge/src/lib.rs",
+    deps = [
+        ":music_audio",
+        ":music_performance",
+        ":music_vst3_host",
+        "@crates//bytes",
+        "@crates//connectrpc",
+        "@crates//futures",
+        "@crates//http-body-util",
+        "@crates//hyper",
+        "@crates//hyper-util",
+        "@crates//prost",
+        "@crates//serde",
+        "@crates//serde_json",
+        "@crates//tokio",
+        "@crates//tower-service",
+    ],
+)
+
+rust_test(
+    name = "bridge_test",
+    size = "small",
+    crate = ":music_bridge",
+    deps = ["@crates//tempfile", "@crates//tungstenite"],
+)
+
+# Needs the local fixture files and licensed plug-ins on the studio Mac.
+rust_test(
+    name = "bridge_studio_test",
+    size = "medium",
+    args = ["--ignored", "studio_playback", "--nocapture"],
+    crate = ":music_bridge",
+    data = [":music"],
+    deps = ["@crates//tempfile", "@crates//tungstenite"],
+    tags = ["local", "manual"],
+)
+
 rust_library(
     name = "music_live",
     srcs = glob(["crates/live/src/*.rs", "crates/live/src/timbre/*.rs"], exclude = ["crates/live/src/main.rs"]),
     crate_root = "crates/live/src/lib.rs",
     deps = [
         ":music_audio",
+        ":music_bridge",
         ":music_clip",
         ":music_offline",
         ":music_optimise",
@@ -124,10 +185,13 @@ rust_binary(
     srcs = ["crates/live/src/main.rs"] + glob(["crates/live/src/cli/*.rs"]),
     crate_root = "crates/live/src/main.rs",
     deps = [
+        ":music_audio",
+        ":music_bridge",
         ":music_clip",
         ":music_live",
         ":music_live_set",
         ":music_performance",
+        ":music_timbre",
         ":music_vst3",
         "@crates//clap",
         "@crates//serde_json",

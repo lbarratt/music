@@ -17,10 +17,13 @@ If Bazel is missing from your shell on this Mac, substitute `local/tools/bazel-9
 | --- | --- |
 | [set](docs/live-set.md) | Inspect a saved Set, extract VST3 state or replace a patch in a new copy |
 | [live](docs/memories/live-beta.md) | Work with clips and render tracks through the Extensions SDK |
+| [midi](docs/commands.md#editable-midi) | Convert and retrigger clips, or [compare aligned WAVs by note](docs/commands.md#compare-audio-by-note) |
 | [max](docs/memories/unattended-capture.md) | Build the capture device, record and compare |
 | [operator](docs/memories/operator.md) | Inspect parameters or run a reversible sweep |
 | [synth](docs/performances.md) | Inspect and test VST3 controls, render performances and prepare Serum 2 patches |
 | [experiment](docs/memories/bass/README.md) | Analyse the bass, fit envelopes and compare layers |
+
+Use [the VST3 browser player](docs/bridge.md) to audition MIDI through native instruments and effects, record slider gestures, edit automation and verify stage snapshots offline. Try `bazel run -c opt //:music -- synth bridge performances/archie-chains.json --takes local/bridge/takes` on the studio Mac.
 
 To rerun the current bass offline, use `bazel run //:music -- synth render performances/light18.json local/archie/new-light18`. The [performance guide](docs/performances.md) covers the local files, fresh output directories and comparisons.
 
@@ -37,6 +40,6 @@ bazel build -c opt //:music //:clip_node
 bazel test -c opt //...
 ```
 
-Follow [Beta setup](docs/memories/live-beta.md) to rebuild the TypeScript bridge after changing the native addon. Local media, Sets, presets and render outputs stay outside Git.
+Bazel compiles the [player client](packages/player-client/README.md) with Aspect's `rules_js` and the root pnpm lockfile. For direct Cargo builds involving the player, run `pnpm install --frozen-lockfile --ignore-scripts` first. The Live extension keeps its own npm workspace and local beta SDK. Follow [Beta setup](docs/memories/live-beta.md) after changing the native addon. Local media, Sets, presets and render outputs stay outside Git.
 
 [Documentation index](AGENTS.md) · [First experiment](docs/first-experiment.md) · [Library boundaries](docs/refactoring.md)

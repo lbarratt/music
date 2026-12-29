@@ -1,5 +1,7 @@
 # Others · Upper voices and eighths
 
+Luke chose **6 Send + B Both** for the stabbing groove. Continue with [core chord velocities](others-velocity.md) for the E4 comparison in attacks 2 and 9.
+
 [Comparison player](../../local/archie/poly/stabs/index.html) · [MIDI and WAV pack](../../local/archie/poly/stabs/Upper%20voices.zip) · [First draft](others-poly.md)
 
 Luke heard missing upper notes in Detail, especially in 3 and 10. He heard G4 moving to A4 with a tail under F4, and suggested attack 14 might have the correct lengths if effects account for the overlap. Use Live octave labels. A4 here is MIDI 81, 880 Hz. All edits are hypotheses from the supplied Others audio. Preserve the old Detail files and parked Short Set.

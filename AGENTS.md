@@ -7,6 +7,7 @@ The goal is to shorten the path from a reference WAV to an editable Ableton Live
 - [README.md](README.md) introduces the project and CLI. See [docs/commands.md](docs/commands.md) for specific experiments.
 - [docs/memories/README.md](docs/memories/README.md) is the starting point for Archie, the current bass, earlier experiments and studio decisions.
 - [docs/performances.md](docs/performances.md) covers reusable MIDI and reference inputs, VST3 rendering, recall and batch comparisons.
+- [docs/bridge.md](docs/bridge.md) covers the browser VST3 host, live controls, automation, the TypeScript client and studio tests.
 - [docs/live-set.md](docs/live-set.md) covers offline VST3 state replacement in a new Set copy.
 - [docs/live-integration.md](docs/live-integration.md) compares Live interfaces. Read [the Beta setup](docs/memories/live-beta.md) before running SDK commands or building the addon.
 - [docs/first-experiment.md](docs/first-experiment.md) explains the workstation and transcription benchmark.
@@ -23,6 +24,7 @@ Keep project memory in `docs/memories/`. Link each new note from the relevant to
 
 - Separate multiline expressions and statements with blank lines. Also leave a blank line between single-line statements unless they form a close logical group.
 - Always leave a blank line before a control-flow keyword such as `return`, `throw`, `break` or `continue` when another statement precedes it in the same block.
+- In TypeScript, always brace `if` and `else` blocks. Prefer early returns and `const` over mutable `let` bindings.
 - Use Bazel 9.4.0 with `rules_rs` as the primary Rust ruleset. Add other Bazel modules as needed.
 - Keep the CLI thin. Use `clap` for parsing, generated help and typed subcommands.
 - Keep source audio, Live Sets, sample libraries and generated renders outside Git by default. Use local files the user has provided or authorized for the experiment.

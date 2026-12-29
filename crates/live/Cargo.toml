@@ -21,3 +21,4 @@ music_optimise = { path = "../optimise" }
 music_performance = { path = "../performance" }
 music_vst3_host = { path = "../vst3-host" }
 serde.workspace = true
+music_bridge = { path = "../bridge" }

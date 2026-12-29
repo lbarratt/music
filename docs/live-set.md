@@ -25,13 +25,28 @@ cmp "$patch" "$assets/Light test.vstpreset"
 - Use a trusted `.vstpreset`. To reuse a native `.SerumPreset`, load it into an existing Serum 2 VST3 instance in a separate Set, save that Set and run `set extract`. Vendor-native preset formats and AU presets have different containers.
 - Add `--json` for compact results including the device index, track, plug-in, class ID and stream sizes. Errors go to stderr with a nonzero exit.
 
+## Replace the notes with the patch
+
+Add `--midi` to `set replace` to put an existing notes-only format 0 MIDI performance on the same track in the new copy. Live keeps the clip name, Arrangement position, envelope data, routing and Set tempo. Timing and velocities come from the file, including rests. The command replaces all key tracks and resets the clip's note ID counter. Old note attributes such as probability, mute and release velocity do not transfer. The new notes are active, with zero release velocity.
+
+The destination must be an unfrozen MIDI track with one Arrangement MIDI clip of the same length, zero offset, no clip loop or assigned groove, and no per-note expression or probability groups. The Arrangement loop can stay on. Check the destination's track activator, effects and automation independently. The option has no effect on other tracks. See [Ghost and Hybrid in Live](memories/others-inner.md#dry-live-set) for the verified template.
+
+```sh
+bazel run -c opt //:music -- set replace \
+  local/archie/poly/hybrid-live/template.als \
+  local/archie/poly/strike-mono/run/v-33_0_6_-3_29_40/patch.vstpreset \
+  "local/Archie Lab Project/Hybrid repeat.als" \
+  --track "Hybrid - Ghost Dry" --plugin "Serum 2" \
+  --midi local/archie/poly/weight/C-Ghost_E-Ghost.mid
+```
+
 ## What changes
 
 [The VST3 crate](../crates/vst3/src/lib.rs) parses the version 1 header and chunk directory. It checks offsets, lengths, duplicates and overlaps. The component (`Comp`) and optional controller (`Cont`) remain opaque. Extraction writes a minimal state preset. Additional metadata, padding and directory order from a donor preset are discarded, so the byte comparison above applies to this particular two-stream preset.
 
 [The Set crate](../crates/live-set/src/lib.rs) parses gzip-compressed UTF-8 XML, checking Ableton schema 5 and a Live 12 minor version. It follows the device chains in Tracks and MainTrack, including rack branches with the supported layout. It skips saved preset references. Each VST3 device and its nested preset must agree on the four UID words. Their hexadecimal concatenation must match the incoming preset class ID. A missing nonempty controller stream or missing destination for one is an error.
 
-Only the selected `ProcessorState` and `ControllerState` fields change. The editor reparses the modified XML, verifies the payloads and decompresses the staged file again before publication. Recompression changes the binary gzip stream. MIDI, automation, mixer settings, references and other device XML are preserved. Existing automation or frozen audio can still affect what you hear. A matching class ID cannot guarantee compatibility across plug-in versions or availability of external samples.
+By default only the selected `ProcessorState` and `ControllerState` fields change. The editor reparses the modified XML, verifies the payloads and decompresses the staged file again before publication. Recompression changes the binary gzip stream. With `--midi`, the editor also replaces the note data described above. Automation, mixer settings, references and other device XML are preserved. Existing automation or frozen audio can still affect what you hear. A matching class ID cannot guarantee compatibility across plug-in versions or availability of external samples.
 
 The reader caps uncompressed XML at 256 MiB and four million nodes. The preset parser accepts up to 1,024 directory entries. The Live layout is version-dependent. Serum 2 and FabFilter One have both been checked against actual Sets. Validate any other plug-in or schema in a disposable copy.
 

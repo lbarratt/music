@@ -116,6 +116,12 @@ pub const RATE: u32 = 48_000;
 pub const BLOCK: usize = 512;
 pub const PREROLL: usize = 24 * BLOCK;
 
+/// Convert an absolute MIDI tick using the same rounding for notes and automation.
+/// The clip loader validates tempo and PPQ before constructing a phrase.
+pub fn frame_at_tick(tick: u32, ppq: u16, bpm: f64) -> usize {
+    (tick as f64 * (RATE * 60) as f64 / (ppq as f64 * bpm)).round() as usize
+}
+
 pub struct Phrase {
     pub events: Vec<(usize, u32, u32, u32)>,
     pub frames: usize,
@@ -141,8 +147,7 @@ impl Phrase {
             return Err(io::Error::other("Missing tempo, PPQ or notes"));
         }
 
-        let frame =
-            |tick| (tick as f64 * (RATE * 60) as f64 / (clip.ppq as f64 * bpm)).round() as usize;
+        let frame = |tick| frame_at_tick(tick, clip.ppq, bpm);
 
         let frames = frame(clip.length);
 

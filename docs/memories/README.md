@@ -2,9 +2,11 @@
 
 ## Resume Archie
 
-Luke parked the bass at Short. Start with [Others upper voices and eighths](others-stabs.md) for the current listening pass. The [first poly transcription](others-poly.md) covers the same 33 beats. Read the [MIDI tooling notes](../commands.md#editable-midi) for export, retriggering, placement and verification.
+Luke parked the bass at Short. For Others, start with [Ghost and Soft top](others-weight.md) and the [live VST3 player](../bridge.md). Keep [Phrase](others-velocity.md) as the MIDI baseline. See [upper voices and eighths](others-stabs.md) for the Send 6 + Both groove and [first poly transcription](others-poly.md) for the original 33 beats. Read the [MIDI tooling notes](../commands.md#editable-midi) for export, retriggering, placement and comparison.
 
-Open [Archie Short - Stems](../../local/Archie%20Lab%20Project/Archie%20Short%20-%20Stems.als) for the in-context comparison. Track 8 plays Short. Track 7 holds the original bass. See the [audition setup](serum/balance.md#current-baseline) before changing the patch.
+Luke chose **Hybrid**. Open [the dry Hybrid Set](others-inner.md#dry-live-set) for the unmodified Ghost clip and Serum 2. Read [the four disputed hits](others-inner.md) for the E4 and A2 tests, annotated player and stereo tail measurements. [Strike in mono](others-mono.md) explains the patch and its upper harmonics. [Both and the first 40 ms](others-both.md) explains the stab. [Tap, Pluck and keyboard tracking](others-keys.md) covers the custom wavetable and the lower register. [Edge and the centred attack](others-edge.md) covers the first OSC C sweep. [Twin's A and B table sweeps](others-tables.md) explain the Edge baseline. Read [the Ghost saw sweep](others-saw.md) for Core, Twin and the earlier octave layers. See [the Others patch and tail evidence](others-sound.md) for the original hypotheses and [Micro cutoff on Others](others-micro.md) for the recorded gesture, the fixed versus fitted comparison, browser shortcuts and the quiet release gaps.
+
+Open [Archie Short - Stems](../../local/Archie%20Lab%20Project/Archie%20Short%20-%20Stems.als) for the in-context comparison. The latest save plays dry bass on track 3. Mute it before activating track 8 for Short or 7 for the original bass. See the [audition setup](serum/balance.md#current-baseline) before changing the patch.
 
 If revisiting the bass, use [forward-unison.json](../../performances/forward-unison.json) for the editable synth and Pulse MIDI. The [Filter 2 study](serum/alloy-source.md) closes the C experiments. Keep [Forward 0](serum/forward.md) as the earlier baseline. See [learning from comparisons](listening.md) for the proposed optimiser approach. [Serum 2 Light +18](serum/pulse-light.md) documents the earlier audition Set.
 
@@ -12,6 +14,8 @@ If revisiting the bass, use [forward-unison.json](../../performances/forward-uni
 - [Bass transcription](bass-review.md) records the first 19-note clip and hearing checks. Read before revising pitch or timing.
 - [Operator and bass experiments](bass/README.md) cover articulation, sub and harmonic tests. Consult these notes for comparison metrics or the Saw 3 baseline.
 - [Serum experiments](serum/README.md) cover the factory sweep, layering, modulation and listening choices. Consult these notes before refining the patch.
+
+For native plug-in playback, read [the bridge experiments](bridge.md) for recorded Micro gestures, editable lanes, offline replay, Pro-Q smoothing, the velocity-sensitive test preset and repeatability checks.
 
 ## Work with Live
 

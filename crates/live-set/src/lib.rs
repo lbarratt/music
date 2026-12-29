@@ -1,5 +1,5 @@
 //! Offline, copy-only edits to gzip-compressed Ableton Live 12 Sets.
-//! Index the original XML and splice opaque VST3 payloads by byte range.
+//! Splice VST3 state or an Arrangement clip's note data by XML byte range.
 //! No Live process, plug-in binary or vendor-specific state decoder is needed.
 mod xml;
 
@@ -164,6 +164,20 @@ impl LiveSet {
         }
 
         Ok(edited)
+    }
+
+    /// Replace the sole, full-length Arrangement clip's notes on a VST3 track.
+    /// Keep its placement, name and the Set's tempo. Ignore SMF tempo metadata.
+    pub fn with_midi(&self, index: usize, midi: &[u8]) -> io::Result<Self> {
+        let device = self
+            .devices
+            .get(index)
+            .ok_or_else(|| invalid("No such device"))?;
+
+        let clip = music_clip::decode(midi).map_err(invalid)?;
+        let xml = xml::replace_notes(&self.xml, device.processor.range.start, &clip)?;
+
+        Self::parse(xml)
     }
 
     /// Stage beside the destination and check the compressed copy before

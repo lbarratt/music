@@ -1,4 +1,4 @@
-//! Headerless mono float32 captures and stereo WAV files for offline analysis.
+//! Headerless mono float32 captures and WAV files for offline analysis.
 //! Samples retain their original level and rate. Silence is valid audio.
 //! Every writer creates a new file and rejects invalid samples before opening it.
 
@@ -25,30 +25,55 @@ fn finite(samples: &[f32]) -> io::Result<()> {
     Ok(())
 }
 
-/// Read interleaved float32 or signed PCM24 stereo. The expected rate is in Hz.
+/// Require a stereo source at the expected rate for host workflows.
 pub fn read_stereo(path: &Path, sample_rate: u32) -> io::Result<Vec<Stereo>> {
+    read_frames(path, Some(sample_rate)).map(|(_, frames)| frames)
+}
+
+/// Read mono or stereo PCM16, PCM24 or float32 at its native rate.
+/// Duplicate mono channels to preserve mean channel power.
+pub fn read_wav(path: &Path) -> io::Result<(u32, Vec<Stereo>)> {
+    read_frames(path, None)
+}
+
+fn read_frames(path: &Path, expected: Option<u32>) -> io::Result<(u32, Vec<Stereo>)> {
     let mut reader =
         WavReader::open(path).map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
 
     let spec = reader.spec();
 
-    if sample_rate == 0 || spec.sample_rate != sample_rate || spec.channels != 2 {
+    if spec.sample_rate == 0 || !matches!(spec.channels, 1 | 2) {
+        return Err(invalid(
+            "Expected mono or stereo WAV with a positive sample rate",
+        ));
+    }
+
+    if let Some(rate) = expected
+        && (rate != spec.sample_rate || spec.channels != 2)
+    {
         return Err(invalid(&format!(
-            "Expected {sample_rate} Hz stereo WAV at {}",
+            "Expected {rate} Hz stereo WAV at {}",
             path.display()
         )));
     }
 
-    fn collect(mut samples: impl Iterator<Item = hound::Result<f32>>) -> io::Result<Vec<Stereo>> {
+    fn collect(
+        mut samples: impl Iterator<Item = hound::Result<f32>>,
+        channels: u16,
+    ) -> io::Result<Vec<Stereo>> {
         let mut frames = Vec::new();
 
         while let Some(left) = samples.next() {
             let left = left.map_err(io::Error::other)?;
 
-            let right = samples
-                .next()
-                .ok_or_else(|| invalid("Partial stereo frame"))?
-                .map_err(io::Error::other)?;
+            let right = if channels == 1 {
+                left
+            } else {
+                samples
+                    .next()
+                    .ok_or_else(|| invalid("Partial stereo frame"))?
+                    .map_err(io::Error::other)?
+            };
 
             frames.push([left, right]);
         }
@@ -58,15 +83,22 @@ pub fn read_stereo(path: &Path, sample_rate: u32) -> io::Result<Vec<Stereo>> {
         Ok(frames)
     }
 
-    match (spec.sample_format, spec.bits_per_sample) {
-        (SampleFormat::Float, 32) => collect(reader.samples::<f32>()),
-        (SampleFormat::Int, 24) => collect(
-            reader
-                .samples::<i32>()
-                .map(|sample| sample.map(|value| value as f32 / SCALE)),
-        ),
-        _ => Err(invalid("Expected float32 or 24-bit PCM")),
-    }
+    let frames = match (spec.sample_format, spec.bits_per_sample) {
+        (SampleFormat::Float, 32) => collect(reader.samples::<f32>(), spec.channels),
+        (SampleFormat::Int, bits @ (16 | 24)) => {
+            let scale = (1u32 << (bits - 1)) as f32;
+
+            collect(
+                reader
+                    .samples::<i32>()
+                    .map(|sample| sample.map(|v| v as f32 / scale)),
+                spec.channels,
+            )
+        }
+        _ => Err(invalid("Expected float32 or 16/24-bit PCM")),
+    }?;
+
+    Ok((spec.sample_rate, frames))
 }
 
 /// Mid signal, with unity gain for matching channels.
@@ -174,6 +206,39 @@ pub fn write_dual_mono_i24(path: &Path, sample_rate: u32, samples: &[f32]) -> io
     out.finalize().map_err(io::Error::other)
 }
 
+pub fn difference(a: &[[f32; 2]], b: &[[f32; 2]]) -> io::Result<(f32, f64)> {
+    if a.is_empty() || a.len() != b.len() {
+        return Err(io::Error::other("Inconsistent audio lengths"));
+    }
+
+    let mut peak = 0.0_f32;
+    let mut energy = 0.0;
+
+    for (&x, &y) in a.as_flattened().iter().zip(b.as_flattened()) {
+        let diff = (x - y).abs();
+
+        if !diff.is_finite() {
+            return Err(io::Error::other("Non-finite audio difference"));
+        }
+
+        peak = peak.max(diff);
+        energy += f64::from(diff).powi(2);
+    }
+
+    Ok((peak, (energy / a.as_flattened().len() as f64).sqrt()))
+}
+
+pub fn peak(audio: &[[f32; 2]]) -> io::Result<f32> {
+    let samples = audio.as_flattened();
+    let peak = samples.iter().copied().map(f32::abs).fold(0.0, f32::max);
+
+    if peak < 1e-6 || samples.iter().any(|x| !x.is_finite()) {
+        return Err(io::Error::other("Silent or non-finite audio"));
+    }
+
+    Ok(peak)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,6 +299,35 @@ mod tests {
             write_dual_mono_i24(path, 48000, &mono).unwrap();
 
             assert_eq!(read_stereo(path, 48000).unwrap(), mono.map(|x| [x, x]));
+        });
+    }
+
+    #[test]
+    fn native_pcm16_preserves_rate_sign_and_channel_layout() {
+        with_file("native", |path| {
+            for channels in [1, 2] {
+                let spec = WavSpec {
+                    channels,
+                    sample_rate: 44_100,
+                    bits_per_sample: 16,
+                    sample_format: SampleFormat::Int,
+                };
+
+                let mut file = WavWriter::create(path, spec).unwrap();
+                file.write_sample(i16::MIN).unwrap();
+                file.write_sample(16384i16).unwrap();
+                file.finalize().unwrap();
+
+                let (rate, frames) = read_wav(path).unwrap();
+                assert_eq!(rate, 44_100);
+
+                if channels == 1 {
+                    assert_eq!(frames, [[-1.; 2], [0.5; 2]]);
+                    assert!(read_stereo(path, rate).is_err());
+                } else {
+                    assert_eq!(frames, [[-1., 0.5]]);
+                }
+            }
         });
     }
 

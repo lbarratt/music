@@ -314,14 +314,38 @@ pub fn patch(
     Ok(report)
 }
 
-pub fn bank(template: &Path, output: &Path) -> io::Result<Value> {
-    let entries = music_offline::vst_bank(&fs::read(template)?)?;
+pub fn bank(
+    template: &Path,
+    output: &Path,
+    oscillator: Option<u8>,
+    steps: u16,
+) -> io::Result<Value> {
+    let preset = fs::read(template)?;
+
+    if let Some(index) = oscillator {
+        let entries = music_offline::wavetable_bank(&preset, index, steps)?;
+
+        return write_bank(output, entries);
+    }
+
+    write_bank(
+        output,
+        music_offline::vst_bank(&preset)?.into_iter().map(Ok),
+    )
+}
+
+fn write_bank(
+    output: &Path,
+    entries: impl Iterator<Item = io::Result<music_offline::BankEntry>>,
+) -> io::Result<Value> {
     let mut names = Vec::new();
     let path = output.join("tables.json");
 
     fs::create_dir(output)?;
 
-    for (i, entry) in entries.into_iter().enumerate() {
+    for (i, entry) in entries.enumerate() {
+        let entry = entry?;
+
         for (j, preset) in entry.positions.iter().enumerate() {
             fs::write(output.join(format!("{i:03}-{j}.vstpreset")), preset)?;
         }

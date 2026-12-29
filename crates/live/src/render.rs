@@ -19,38 +19,7 @@ pub(crate) fn open(run: &Performance) -> io::Result<Instrument> {
     Instrument::open(bundle)
 }
 
-pub(crate) fn difference(a: &[[f32; 2]], b: &[[f32; 2]]) -> io::Result<(f32, f64)> {
-    if a.is_empty() || a.len() != b.len() {
-        return Err(io::Error::other("Inconsistent VST3 trial lengths"));
-    }
-
-    let mut peak = 0.0_f32;
-    let mut energy = 0.0;
-
-    for (&x, &y) in a.as_flattened().iter().zip(b.as_flattened()) {
-        let diff = (x - y).abs();
-
-        if !diff.is_finite() {
-            return Err(io::Error::other("Non-finite VST3 difference"));
-        }
-
-        peak = peak.max(diff);
-        energy += f64::from(diff).powi(2);
-    }
-
-    Ok((peak, (energy / a.as_flattened().len() as f64).sqrt()))
-}
-
-pub(crate) fn peak(audio: &[[f32; 2]]) -> io::Result<f32> {
-    let samples = audio.as_flattened();
-    let peak = samples.iter().copied().map(f32::abs).fold(0.0, f32::max);
-
-    if peak < 1e-6 || samples.iter().any(|x| !x.is_finite()) {
-        return Err(io::Error::other("Silent or non-finite VST3 render"));
-    }
-
-    Ok(peak)
-}
+pub(crate) use music_audio::{difference, peak};
 
 /// Collect audio and both state streams, and measure fresh-instance recall.
 /// Random oscillators can vary. Report the difference without normalising it.

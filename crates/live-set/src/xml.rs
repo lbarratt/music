@@ -201,7 +201,7 @@ fn scan(devices: Node<'_, '_>, track: &str, result: &mut Vec<Device>) -> io::Res
     Ok(())
 }
 
-pub(super) fn devices(xml: &str) -> io::Result<Vec<Device>> {
+fn document(xml: &str) -> io::Result<Document<'_>> {
     let options = ParsingOptions {
         nodes_limit: 4_000_000,
         ..Default::default()
@@ -219,7 +219,12 @@ pub(super) fn devices(xml: &str) -> io::Result<Vec<Device>> {
         return Err(invalid("Expected a Live 12 Set (Ableton schema 5)"));
     }
 
-    let set = required(root, "LiveSet")?;
+    Ok(doc)
+}
+
+pub(super) fn devices(xml: &str) -> io::Result<Vec<Device>> {
+    let doc = document(xml)?;
+    let set = required(doc.root_element(), "LiveSet")?;
     let tracks = required(set, "Tracks")?;
     let mut result = Vec::new();
 
@@ -235,4 +240,119 @@ pub(super) fn devices(xml: &str) -> io::Result<Vec<Device>> {
     }
 
     Ok(result)
+}
+
+/// Select by the already resolved processor's byte offset. Track names may repeat.
+pub(super) fn replace_notes(
+    xml: &str,
+    processor: usize,
+    clip: &music_clip::Clip,
+) -> io::Result<String> {
+    use std::{collections::BTreeMap, fmt::Write};
+
+    let doc = document(xml)?;
+    let tracks = required(required(doc.root_element(), "LiveSet")?, "Tracks")?;
+
+    let track = tracks
+        .children()
+        .find(|n| n.has_tag_name("MidiTrack") && n.range().contains(&processor))
+        .ok_or_else(|| invalid("The selected device must be on a MIDI track"))?;
+
+    if value(track, "Freeze")? != "false" {
+        return Err(invalid("Cannot edit a frozen track"));
+    }
+
+    let mut target = track;
+
+    for tag in [
+        "DeviceChain",
+        "MainSequencer",
+        "ClipTimeable",
+        "ArrangerAutomation",
+        "Events",
+        "MidiClip",
+    ] {
+        target = required(target, tag)?;
+    }
+
+    let number = |node, field| {
+        value(node, field)?
+            .parse::<f64>()
+            .map_err(|_| invalid("Invalid MIDI clip boundary"))
+    };
+
+    let span = number(target, "CurrentEnd")? - number(target, "CurrentStart")?;
+    let markers = required(target, "Loop")?;
+
+    if !span.is_finite()
+        || (span - clip.duration_beats()).abs() > 1e-8
+        || number(markers, "StartRelative")? != 0.0
+        || number(markers, "LoopStart")? != 0.0
+        || number(markers, "LoopEnd")? != clip.duration_beats()
+        || value(markers, "LoopOn")? != "false"
+        || value(required(target, "GrooveSettings")?, "GrooveId")? != "-1"
+    {
+        return Err(invalid(
+            "Use an equal-length MIDI clip without looping, offsets or groove",
+        ));
+    }
+
+    let notes = required(target, "Notes")?;
+    let expression = required(required(notes, "PerNoteEventStore")?, "EventLists")?;
+
+    if expression.children().any(|n| n.is_element())
+        || required(notes, "NoteProbabilityGroups")?
+            .children()
+            .any(|n| n.is_element())
+    {
+        return Err(invalid(
+            "Cannot replace notes with expression or probability groups",
+        ));
+    }
+
+    let keys = required(notes, "KeyTracks")?.range();
+    let next = required(required(notes, "NoteIdGenerator")?, "NextId")?.range();
+
+    if next.start < keys.end {
+        return Err(invalid("Unexpected MIDI note layout"));
+    }
+
+    let mut pitches = BTreeMap::new();
+
+    for (i, note) in clip.beat_notes().enumerate() {
+        pitches
+            .entry(note.pitch)
+            .or_insert_with(Vec::new)
+            .push((i + 1, note));
+    }
+
+    let mut out = String::from(&xml[..keys.start]);
+    out.push_str("<KeyTracks>\n");
+
+    for (id, (pitch, events)) in pitches.into_iter().enumerate() {
+        writeln!(out, r#"<KeyTrack Id="{id}"><Notes>"#).unwrap();
+
+        for (note_id, note) in events {
+            writeln!(
+                out,
+                r#"<MidiNoteEvent Time="{}" Duration="{}" Velocity="{}" OffVelocity="0" NoteId="{note_id}" />"#,
+                note.start, note.duration, note.velocity
+            )
+            .unwrap();
+        }
+
+        writeln!(out, r#"</Notes><MidiKey Value="{pitch}" /></KeyTrack>"#).unwrap();
+    }
+
+    out.push_str("</KeyTracks>");
+    out.push_str(&xml[keys.end..next.start]);
+
+    write!(out, r#"<NextId Value="{}" />"#, clip.notes.len() + 1).unwrap();
+    out.push_str(&xml[next.end..]);
+
+    if out.len() as u64 > MAX_XML {
+        return Err(invalid("Result exceeds the Set size limit"));
+    }
+
+    Ok(out)
 }

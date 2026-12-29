@@ -1,0 +1,24 @@
+[package]
+name = "music_bridge"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+music_audio = { path = "../audio" }
+music_performance = { path = "../performance" }
+music_vst3_host = { path = "../vst3-host" }
+serde.workspace = true
+serde_json.workspace = true
+bytes.workspace = true
+connectrpc.workspace = true
+futures.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+tokio.workspace = true
+tower-service.workspace = true
+prost.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tungstenite.workspace = true

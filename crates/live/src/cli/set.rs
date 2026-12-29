@@ -59,6 +59,10 @@ pub enum Set {
         /// Version 1 .vstpreset for the same plug-in class.
         preset: PathBuf,
 
+        /// Also replace notes in this track's single equal-length Arrangement clip.
+        #[arg(long)]
+        midi: Option<PathBuf>,
+
         /// New .als path. Keep it beside the source to retain relative media links.
         output: PathBuf,
 
@@ -134,6 +138,7 @@ impl Set {
             Self::Replace {
                 input,
                 preset,
+                midi,
                 output,
                 select,
             } => {
@@ -142,6 +147,11 @@ impl Set {
                 let index = select.resolve(&set)?;
                 let bytes = fs::read(root.join(preset))?;
                 let edited = set.with_state(index, State::parse(&bytes)?)?;
+
+                let edited = match midi {
+                    Some(file) => edited.with_midi(index, &fs::read(root.join(file))?)?,
+                    None => edited,
+                };
 
                 edited.save_copy(&path)?;
 
@@ -186,6 +196,7 @@ mod tests {
             Set::Replace {
                 input: input.clone(),
                 preset: preset.clone(),
+                midi: None,
                 output: copy.clone(),
                 select: select(),
             }

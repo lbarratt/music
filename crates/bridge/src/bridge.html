@@ -1,0 +1,1005 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>VST3 · Chain audition</title>
+<style>
+:root{color-scheme:dark;--mint:#9feac6;--lilac:#ceb7ff;--muted:#a9b8ba;--line:#324144;--panel:#172124}
+*{box-sizing:border-box}
+body{margin:auto;max-width:1020px;padding:4vh 4vw;background:#101719;color:#f5f7f4;font:15px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+header,footer,.bar,.settings,.strip,.control,.transport{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header,footer,.bar,.strip,.control{justify-content:space-between}
+header,.label,small,footer,.settings{font-size:12px;color:var(--muted)}
+.label,header{letter-spacing:.12em;font-weight:650;text-transform:uppercase}
+header strong{color:var(--mint)}h1{font-size:clamp(26px,4vw,36px);line-height:1.2;letter-spacing:-.035em;margin:16px 0}
+button,select{background:#1d292c;border:1px solid #405054;border-radius:8px;padding:9px 12px;color:inherit;font:inherit;font-weight:550;cursor:pointer}
+button:hover,select:hover{border-color:var(--muted)}
+:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true]{background:#392e51;color:var(--lilac);border-color:var(--lilac)}
+.selections{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+select{display:block;width:100%;margin-top:5px}
+section{margin:18px 0}
+#time,output,.mono{font:13px ui-monospace,monospace;font-variant-numeric:tabular-nums}
+#time{color:var(--mint)}
+#roll{position:relative;overflow:hidden;height:clamp(304px,37vh,380px);border:1px solid var(--line);border-radius:11px;background:#152023;margin:9px 0 6px;cursor:crosshair}
+canvas{width:100%;height:100%;display:block}
+#head{position:absolute;top:0;bottom:0;width:2px;background:#fff;pointer-events:none}
+#hoverHead{position:absolute;top:0;bottom:0;width:1px;background:var(--lilac);pointer-events:none}
+#readout{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 13px;margin:0 0 12px;min-height:20px}
+#chord{color:var(--mint);font-weight:600}
+#inspect{color:var(--lilac)}
+#changes:not(:empty){display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+#changes button{font:12px ui-monospace,monospace;padding:5px 8px;color:#e6d8fc;background:#262433;border-color:#4f4367}
+#changes button:hover{border-color:var(--lilac)}
+#changes .label{color:var(--lilac);font-size:11px;margin-right:4px}
+#play{color:#102624;background:var(--mint);border-color:transparent;min-width:105px}
+kbd{font:12px ui-monospace,monospace;opacity:.72;margin-left:6px}
+input{accent-color:var(--mint);cursor:pointer;margin:0;vertical-align:middle}
+input[type=range]{width:130px;max-width:38vw}
+#volume{margin-left:auto;display:flex;align-items:center;gap:9px}
+#volume output{text-align:right;min-width:56px}
+.settings{gap:20px;margin-top:12px}.settings input{margin-right:6px}
+#status{margin-left:auto}#status.error{color:#ffb09e}
+#rack{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-top:8px}
+article{padding:12px 15px}article+article{border-top:1px solid var(--line)}
+.strip strong{overflow-wrap:anywhere}.strip .label{color:var(--mint);margin-right:14px}
+.control{justify-content:flex-start;margin-top:12px;gap:14px;font-size:13px}
+.control input{flex:auto;max-width:none}.control span{min-width:135px;overflow-wrap:anywhere}
+.control output{min-width:48px;text-align:right}
+article.muted .strip strong,article.muted .control{opacity:.5}
+.cues{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.cues button,.strip button,#restore,#close{font-size:12px;padding:5px 10px}
+footer{border-top:1px solid var(--line);padding-top:12px;margin:22px 0}
+@media(max-width:650px){body{padding:16px}.selections{grid-template-columns:1fr;gap:7px}#volume,#status{margin:0}.settings{gap:10px}.transport{gap:8px}.strip .label{display:block}.control span{min-width:90px}.control input{width:80px}header{font-size:11px}}
+#compare{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+#compare[hidden]{display:none}
+#compare button{font-size:13px;padding:7px 11px}
+#compare button[aria-pressed=true]{color:var(--mint);background:#193a31;border-color:#427d6b}
+#compare label{margin-left:auto;font-size:12px;color:var(--muted)}
+#choices,#banks{display:flex;gap:6px;flex-wrap:wrap}
+#banks:not(:empty){border-left:1px solid var(--line);padding-left:10px}
+#compare #banks button[aria-pressed=true]{color:var(--lilac);border-color:#736188;background:#392e51}
+#banks:not(:empty)::after{content:"W to switch";color:var(--muted);font-size:12px;align-self:center;margin-left:4px}
+#mono{font-size:13px}
+summary{font-size:13px;color:var(--muted);cursor:pointer}
+details[open]{margin-bottom:16px}
+#rack .control{margin-top:7px}
+#automation{margin-top:17px;border-top:1px solid var(--line);padding-top:14px}
+#automation button,#automation select,#automation input{font:inherit;font-weight:550;font-size:12px;padding:6px 9px}
+#automation .row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#record{color:#ffb5aa}#record.recording{background:#ffb5aa;color:#321110}
+#automation select{display:inline;width:auto;max-width:260px;margin:0}
+#takeStatus{margin-left:auto;font-variant-numeric:tabular-nums}
+#editor{margin-top:10px}
+#automation label{font-size:12px;color:var(--muted)}
+#automation input[type=number]{border:1px solid var(--line);border-radius:5px;background:var(--panel);color:inherit;width:93px;cursor:text}
+#automation #point{width:60px}
+#takeMode{color:var(--lilac)}
+#graph{position:relative;height:112px;margin:9px 0;overflow:hidden;border-radius:8px;border:1px solid var(--line);background:#131b1e}
+#curve{position:absolute;inset:0;cursor:crosshair;touch-action:none}
+#automationHead{position:absolute;top:0;bottom:0;width:1px;background:#fff;pointer-events:none}
+#automation #replay{background:#332b48;color:#e1d5ff}
+#automation #saveTake{margin-left:auto;color:var(--mint)}
+</style>
+<header><strong>Music &nbsp; / &nbsp; VST3 bridge</strong><span id="rate">Local host</span></header>
+<h1>Chain audition</h1>
+<main hidden>
+  <div class="selections">
+    <label><span class="label">MIDI performance</span><select id="performance"></select></label>
+    <label><span class="label">Chain preset</span><select id="chain"></select></label>
+  </div>
+  <section>
+    <div class="bar"><small id="info"></small><span id="time"></span></div>
+    <div id="roll" role="slider" tabindex="0" aria-label="Seek through MIDI" aria-valuemin="0">
+      <canvas></canvas><div id="head"></div><div id="hoverHead" hidden></div>
+    </div>
+    <div id="readout" class="mono">
+      <span id="inspect"></span><span id="chord"></span><small id="noteDetail"></small>
+    </div>
+    <div id="changes"></div>
+    <div class="transport">
+      <button id="play">▶ Play</button>
+      <button id="ref" aria-pressed="false">Reference <kbd>R</kbd></button>
+      <button id="rewind" aria-label="Back to start">↤ Start</button>
+      <button id="mono" aria-pressed="false" title="Monitor the stereo sum at half gain">Mono <kbd>M</kbd></button>
+      <label id="volume">Level <input id="level" type="range" min="-60" max="0" value="-18"><output></output></label>
+    </div>
+    <div id="compare" hidden>
+      <div id="choices"></div>
+      <div id="banks"></div>
+      <label title="Reduce monitoring levels to the quietest original stereo RMS. Edits keep the original trims.">
+        <input type="checkbox" checked id="match"> Match RMS
+      </label>
+    </div>
+    <div class="settings">
+      <label><input id="loop" type="checkbox" checked>Loop phrase</label>
+      <label><input id="restart" type="checkbox" checked>Restart on Space</label>
+      <span id="status" role="status"></span>
+    </div>
+  </section>
+  <details id="tools" open>
+  <summary>Automation and plug-in controls</summary>
+  <section id="automation">
+    <div class="row">
+      <span class="label">Automation</span>
+      <button id="record">● Record pass</button>
+      <button id="replay" disabled>▶ Replay</button>
+      <button id="manual" hidden>Manual</button>
+      <button id="openTake">Open JSON</button>
+      <input id="file" type="file" accept=".json" hidden>
+      <small role="status" id="takeStatus"></small>
+    </div>
+    <div id="editor" hidden>
+      <div class="row">
+        <span class="label" id="takeMode"></span>
+        <select aria-label="Take" id="takes"></select>
+        <select aria-label="Automation lane" id="lane"></select>
+        <button id="restoreTake">Revert edits</button>
+        <button id="saveTake">Save take</button>
+      </div>
+      <div id="graph">
+        <canvas id="curve" aria-label="Automation lane. Click to add points, drag to edit."></canvas>
+        <div id="automationHead"></div>
+      </div>
+      <div class="row">
+        <label>Initial <input type="number" min="0" max="1" step="any" id="initial"></label>
+        <label>Point <input type="number" min="1" step="1" id="point"> <span id="pointCount"></span></label>
+        <label>Frame <input type="number" id="frame" min="0" step="1"></label>
+        <small class="mono" id="atTime"></small>
+        <label>Value <input type="number" id="amount" min="0" max="1" step="any"></label>
+        <button id="addPoint">Add at cursor</button>
+        <button id="deletePoint">Delete</button>
+      </div>
+      <small>Pause to add or drag points. Replay compares the latest take with the captured audio. Manual unlocks the sliders.</small>
+    </div>
+  </section>
+  <div class="bar"><span class="label">Signal chain</span><button id="restore">Reset chain</button></div>
+  <div id="rack"></div>
+  <small>Drag to adjust live. Normalized values on bypassed stages or during reference playback apply next time the chain plays.</small>
+  </details>
+</main>
+<p id="notice" role="alert">Loading the local catalog…</p>
+<footer><span>Space to play or pause · R to compare · Click to seek · ← / → on the roll to step through notes</span><button id="close">Shut down host</button></footer>
+<script type="module">
+'use strict';
+
+const $ = selector => document.querySelector(selector);
+const playing = $('#play'), statusLine = $('#status');
+const roll = $('#roll'), canvas = $('canvas');
+const performanceIndex = () => $('#performance').selectedIndex;
+const chainIndex = () => $('#chain').selectedIndex;
+const performanceData = () => catalog.performances[performanceIndex()];
+const edits = () => states[chainIndex()];
+let catalog, states, context, master, run, reference = false;
+let cursor = 0, sought = false, closed = false;
+let pendingStart = Promise.resolve();
+
+// Pull the next 1,024 stereo frames when roughly three blocks remain.
+const lookahead = .058;
+
+/* CONNECT_CLIENT */
+/* LANE_EDITOR */
+/* MIDI_ROLL */
+let editor;
+let finalizing = false;
+const request = exchange(location.href);
+
+function currentFrame() {
+  if (!run || run.anchor === undefined) {
+    return cursor;
+  }
+
+  const frames = Math.round((context.currentTime - run.anchor) * catalog.rate);
+  const end = performanceData().frames;
+  const position = Math.max(run.first, frames);
+
+  return run.loop ? position % end : Math.min(end - 1, position);
+}
+
+function message(text, error = false) {
+  statusLine.classList.toggle('error', error);
+  statusLine.textContent = text;
+}
+
+function stopSession(active) {
+  if (active.session === undefined) {
+    if (active.record && !active.sent) {
+      editor.finish(active);
+      lockTransport(false);
+      rack();
+    }
+
+    return;
+  }
+
+  const session = active.session;
+  active.session = undefined;
+  const stopped = request({op: 'stop', session});
+
+  if (!active.record) {
+    stopped.catch(() => {});
+
+    return;
+  }
+
+  finalizing = true;
+  $('#record').disabled = true;
+  playing.disabled = true;
+
+  stopped.then(({recording}) => {
+    editor.finish(active, recording);
+    cursor = 0;
+    sought = false;
+  }).catch(error => {
+    editor.finish(active);
+    message(error.message, true);
+  }).finally(() => {
+    finalizing = false;
+    playing.disabled = false;
+    $('#record').disabled = false;
+    lockTransport(false);
+    rack();
+  });
+}
+
+// A new start replaces the previous stream. Skip superseded starts while the host loads.
+function openSession(active, settings) {
+  const task = pendingStart.then(async () => {
+    if (run !== active) {
+      return;
+    }
+
+    // The start payload includes changes made while waiting for the prior
+    // session. Queue only edits made after that payload has been sent.
+    active.pending.clear();
+    const result = await request(settings);
+    active.session = result.session;
+
+    if (run !== active) {
+      request({op: 'stop', session: result.session}).catch(() => {});
+    }
+
+    return result;
+  });
+
+  pendingStart = task.catch(() => {});
+
+  return task;
+}
+
+function pause() {
+  if (!run) {
+    return;
+  }
+
+  const active = run;
+  cursor = currentFrame();
+  run = null;
+  active.abort.abort();
+  stopSession(active);
+  playing.textContent = '▶ Play';
+  editor.running(false);
+
+  const now = context.currentTime;
+  active.gain.gain.cancelScheduledValues(now);
+  active.gain.gain.setTargetAtTime(0, now, .003);
+
+  for (const source of active.sources) {
+    source.stop(now + .025);
+  }
+
+  message('Paused');
+}
+
+function report(active) {
+  const source = reference ? 'Reference' : (active.record ? 'Recording' : (active.automation ? 'Replay' : 'VST3'));
+  const gaps = active.gaps ? ' · ' + active.gaps + (active.gaps === 1 ? ' underrun' : ' underruns') : '';
+  const control = active.update ? ' · ' + active.update : '';
+  const text = source + ' · streaming' + gaps + control;
+
+  if (text !== statusLine.textContent) {
+    message(text, active.rejected);
+  }
+}
+
+// One outstanding edit per stream. Dragging replaces only the pending value
+// of that control, leaving unrelated controls in arrival order.
+async function automate(active) {
+  if (active.sending || active.session === undefined || active.finished) {
+    return;
+  }
+
+  active.sending = true;
+
+  try {
+    while (run === active && !active.finished && active.pending.size) {
+      const [key, edit] = active.pending.entries().next().value;
+      active.pending.delete(key);
+
+      try {
+        const result = await request({
+          op: 'automate', session: active.session, ...edit,
+        }, active.abort.signal);
+
+        if (run !== active || active.finished) {
+          return;
+        }
+
+        if (active.pending.has(key)) {
+          continue;
+        }
+
+        active.update = Number(result.value).toFixed(3) + ' at frame ' + result.frame;
+        active.rejected = false;
+      } catch (error) {
+        if (run !== active || active.finished) {
+          return;
+        }
+
+        active.update = error.message;
+        active.rejected = true;
+      }
+
+      report(active);
+    }
+  } finally {
+    active.sending = false;
+  }
+}
+
+function changeValue(stage, control, value) {
+  const state = edits();
+  state.values[stage][control] = value;
+
+  if (!run || reference || state.bypass[stage] || run.finished) {
+    return;
+  }
+
+  run.pending.set(stage + '/' + control, {stage, control, value});
+  automate(run);
+}
+
+function schedule(active, buffer) {
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.connect(active.gain);
+  active.sources.add(source);
+
+  const now = context.currentTime;
+
+  if (active.next === undefined || active.next < now) {
+    if (active.next !== undefined) {
+      active.gaps++;
+    }
+
+    active.next = now + .020;
+    active.anchor = active.next - active.sent / catalog.rate;
+    active.gain.gain.setValueAtTime(0, active.next);
+    active.gain.gain.setTargetAtTime(editor.trim(reference), active.next, .003);
+  }
+
+  source.start(active.next);
+  active.sent += buffer.length;
+  active.next = active.anchor + active.sent / catalog.rate;
+
+  source.onended = () => {
+    active.sources.delete(source);
+
+    if (run === active && active.finished && !active.sources.size) {
+      pause();
+      cursor = 0;
+      message('Finished');
+    }
+  };
+
+  report(active);
+}
+
+function decode(bytes) {
+  if (!bytes.byteLength || bytes.byteLength > 1024 * 8 || bytes.byteLength % 8) {
+    throw Error('Incomplete stereo audio from host.');
+  }
+
+  const frames = bytes.byteLength / 8;
+  const buffer = context.createBuffer(2, frames, catalog.rate);
+  const view = new DataView(bytes);
+
+  for (let c = 0; c < 2; c++) {
+    const data = buffer.getChannelData(c);
+
+    for (let i = 0; i < frames; i++) {
+      const sample = view.getFloat32(i * 8 + c * 4, true);
+
+      if (!Number.isFinite(sample)) {
+        throw Error('Invalid audio sample.');
+      }
+
+      data[i] = sample;
+    }
+  }
+
+  return buffer;
+}
+
+async function stream(active) {
+  await context.resume();
+
+  if (run !== active) {
+    return;
+  }
+
+  const {frames} = performanceData();
+
+  const result = await openSession(active, {
+    op: 'start', performance: performanceIndex(), chain: chainIndex(),
+    ...edits(), reference, offset: active.first, looping: active.loop,
+    automation: active.automation, record: active.record,
+  });
+
+  if (run !== active) {
+    return;
+  }
+
+  if (frames !== result.frames) {
+    throw Error('Unexpected phrase length.');
+  }
+
+  // The user can move sliders before the plug-in has finished loading.
+  automate(active);
+
+  while (active.loop || active.sent < frames) {
+    const delay = active.next - context.currentTime - lookahead;
+
+    if (delay > 0) {
+      await new Promise(resolve => setTimeout(resolve, Math.ceil(delay * 1000)));
+
+      if (run !== active) {
+        return;
+      }
+
+      continue;
+    }
+
+    const bytes = await request({op: 'pull', session: active.session}, active.abort.signal);
+
+    if (run !== active) {
+      return;
+    }
+
+    const chunk = decode(bytes);
+
+    if (!active.loop && active.sent + chunk.length > frames) {
+      throw Error('Host overran the phrase.');
+    }
+
+    editor.packet(active, bytes);
+    schedule(active, chunk);
+  }
+
+  active.finished = true;
+
+  if (!active.record) {
+    stopSession(active);
+  }
+}
+
+function lockTransport(locked) {
+  for (const id of ['#performance', '#chain', '#ref', '#rewind', '#loop', '#restore']) {
+    $(id).disabled = locked;
+  }
+
+  for (const button of document.querySelectorAll('#rack button')) {
+    button.disabled = locked;
+  }
+}
+
+function start(frame, record = false) {
+  if (finalizing || run?.record) {
+    return;
+  }
+
+  pause();
+  cursor = frame;
+  sought = false;
+
+  try {
+    if (!context) {
+      context = new AudioContext({sampleRate: catalog.rate});
+      master = context.createGain();
+      master.channelCountMode = 'explicit';
+      master.channelCount = $('#mono').getAttribute('aria-pressed') === 'true' ? 1 : 2;
+      master.connect(context.destination);
+      level();
+    }
+
+    const gain = context.createGain();
+    gain.gain.value = 0;
+    gain.connect(master);
+
+    const active = {
+      gain, sources: new Set(), abort: new AbortController(), pending: new Map(),
+      first: frame, sent: frame, gaps: 0, loop: !record && $('#loop').checked,
+      record, automation: record || reference ? undefined : editor.documentInUse(),
+    };
+
+    run = active;
+    editor.begin(active);
+    editor.running(true);
+    playing.textContent = 'Ⅱ Pause';
+    message('Preparing audio…');
+
+    stream(active).catch(error => {
+      if (run !== active) {
+        return;
+      }
+
+      pause();
+      message(error.message, true);
+    });
+  } catch (error) {
+    if (record) {
+      editor.finish({});
+      lockTransport(false);
+    }
+
+    message(error.message, true);
+  }
+}
+
+function seek(frame) {
+  if (run?.record || finalizing) {
+    return;
+  }
+
+  const target = Math.max(0, Math.min(performanceData().frames - 1, Math.round(frame)));
+
+  if (run) {
+    start(target);
+
+    return;
+  }
+
+  cursor = target;
+  sought = true;
+}
+
+function level() {
+  const db = Number($('#level').value);
+  const silent = db === -60;
+  $('output').textContent = silent ? 'Mute' : db + ' dB';
+
+  if (master) {
+    const gain = silent ? 0 : 10 ** (db / 20);
+    master.gain.cancelScheduledValues(context.currentTime);
+
+    if (run) {
+      master.gain.setTargetAtTime(gain, context.currentTime, .01);
+
+      return;
+    }
+
+    master.gain.value = gain;
+  }
+}
+
+function switchSource(useReference) {
+  reference = useReference;
+  $('#ref').setAttribute('aria-pressed', reference);
+  $('#time').style.color = reference ? 'var(--lilac)' : 'var(--mint)';
+
+  if (run) {
+    start(currentFrame());
+
+    return;
+  }
+
+  message(reference ? 'Reference ready' : 'Chain ready');
+}
+
+function resetState(chain) {
+  return {
+    bypass: chain.stages.map(() => false),
+    values: chain.stages.map(stage => stage.controls.map(control => control.value)),
+  };
+}
+
+function element(tag, text) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+
+  return el;
+}
+
+function rack() {
+  const state = edits();
+  const doc = editor.documentInUse();
+  const bypassed = (i) => doc?.stages[i].bypass ?? state.bypass[i];
+  $('#rack').replaceChildren();
+
+  catalog.chains[chainIndex()].stages.forEach((stage, i) => {
+    const card = element('article', '');
+    const bar = element('div', '');
+    const title = element('strong', stage.name);
+    const tag = element('span', i ? 'FX ' + i : 'Instrument');
+    title.prepend(tag);
+    tag.className = 'label';
+    bar.className = 'strip';
+    bar.append(title);
+    card.append(bar);
+
+    if (i) {
+      const bypass = element('button', 'Bypass');
+      bypass.disabled = Boolean(doc);
+
+      const refresh = () => {
+        bypass.setAttribute('aria-pressed', bypassed(i));
+        card.classList.toggle('muted', bypassed(i));
+      };
+
+      bypass.onclick = () => {
+        edits().bypass[i] = !edits().bypass[i];
+        refresh();
+        switchSource(false);
+      };
+
+      refresh();
+      bar.append(bypass);
+    }
+
+    stage.controls.forEach((control, j) => {
+      const label = element('label', '');
+      const slider = document.createElement('input');
+      const output = element('output', '');
+      label.className = 'control';
+      slider.type = 'range';
+      slider.min = '0';
+      slider.max = '1';
+      slider.step = '.001';
+      slider.disabled = Boolean(doc);
+      slider.value = doc?.stages[i].controls[j].initial ?? state.values[i][j];
+      slider.dataset.stage = i;
+      slider.dataset.control = j;
+      output.textContent = Number(slider.value).toFixed(3);
+
+      slider.oninput = () => {
+        if (state !== edits()) {
+          return;
+        }
+
+        const value = Number(slider.value);
+        output.textContent = value.toFixed(3);
+        changeValue(i, j, value);
+      };
+
+      label.append(element('span', control.name), slider, output);
+      card.append(label);
+    });
+
+    const cues = stage.cues.filter(cue => cue.performance === performanceData().name);
+
+    if (cues.length) {
+      const row = element('div', '');
+      row.className = 'cues';
+      row.append(element('small', 'Jump to automation'));
+
+      for (const cue of cues) {
+        const button = element('button', cue.name);
+        button.title = 'Start 100 ms before ' + (cue.frame / catalog.rate).toFixed(3) + ' s';
+        button.onclick = () => seek(cue.frame - catalog.rate * .1);
+        row.append(button);
+      }
+
+      card.append(row);
+    }
+
+    $('#rack').append(card);
+  });
+}
+
+let timeline, layout, hover;
+const timelines = new Map();
+const changes = new Map();
+
+function prepareNotes() {
+  for (const performance of catalog.performances) {
+    timelines.set(performance.name, noteTimeline(performance, catalog.rate));
+  }
+
+  const names = new Set(catalog.auditions.map(a => a.automation.performance));
+  const different = changedAttacks([...names].map(name => timelines.get(name)));
+
+  for (const name of names) {
+    changes.set(name, different);
+  }
+}
+
+function drawRoll() {
+  const {name, notes, frames, bpm} = performanceData();
+  timeline = timelines.get(name);
+  const different = changes.get(name) ?? [];
+  const marks = different.length <= 8 ? different : [];
+  layout = drawNotes(canvas, performanceData(), timeline, marks);
+  hover = undefined;
+  $('#hoverHead').hidden = true;
+  roll.setAttribute('aria-valuemax', frames - 1);
+
+  const beats = Number((frames / timeline.framesPerBeat).toFixed(2));
+  $('#info').textContent = bpm + ' BPM · 4/4 · ' + notes.length + ' notes · ' + beats + ' beats';
+
+  const jumps = $('#changes');
+  jumps.replaceChildren();
+
+  if (!marks.length) {
+    return;
+  }
+
+  const label = element('span', 'Changed hits');
+  label.className = 'label';
+  jumps.append(label);
+
+  for (const frame of marks) {
+    const button = element('button', timeline.position(frame) + ' · ' + (frame / catalog.rate).toFixed(2) + ' s');
+    button.title = 'Jump to the hit · Shift-click for one beat of lead-in';
+    button.onclick = event => seek(frame - (event.shiftKey ? timeline.framesPerBeat : 0));
+    jumps.append(button);
+  }
+}
+
+function describeNotes(frame) {
+  const target = hover?.frame ?? frame;
+  const notes = timeline.sounding(target);
+  const chord = notes.map(n => pitchName(n.pitch)).join('  ') || 'Rest';
+  const focus = notes.find(n => n.pitch === hover?.pitch);
+
+  $('#inspect').textContent = hover
+    ? 'Pointer ' + timeline.position(target) + ' · ' + (target / catalog.rate).toFixed(3) + ' s'
+    : 'MIDI ' + timeline.position(frame);
+
+  $('#chord').textContent = chord;
+
+  $('#noteDetail').textContent = focus
+    ? pitchName(focus.pitch) + ' · velocity ' + focus.velocity + ' · starts ' + (focus.first / catalog.rate).toFixed(3) + ' s'
+    : 'Hover a note for timing and velocity';
+
+  const sounding = hover ? timeline.sounding(frame).map(n => pitchName(n.pitch)).join(' ') || 'Rest' : chord;
+  roll.setAttribute('aria-valuetext', $('#time').textContent + ' · MIDI ' + sounding);
+}
+
+function animate() {
+  if (closed) {
+    return;
+  }
+
+  const frame = currentFrame();
+  const {frames} = performanceData();
+  editor.tick(frame);
+  const automation = editor.documentInUse();
+
+  if (automation) {
+    for (const slider of document.querySelectorAll('#rack input[type=range]')) {
+      const lane = automation.stages[slider.dataset.stage].controls[slider.dataset.control];
+      const current = lane.points.findLast(p => p.frame <= frame)?.value ?? lane.initial;
+
+      if (Number(slider.value) !== current) {
+        slider.value = current;
+        slider.nextElementSibling.textContent = current.toFixed(3);
+      }
+    }
+  }
+
+  $('#head').style.left = layout.x(frame) + 'px';
+  $('#time').textContent = timeline.position(frame) + ' · ' + (frame / catalog.rate).toFixed(2) + ' / ' +
+    (frames / catalog.rate).toFixed(2) + ' s';
+  roll.setAttribute('aria-valuenow', frame);
+  describeNotes(frame);
+  requestAnimationFrame(animate);
+}
+
+async function init() {
+  catalog = await request({op: 'catalog'});
+
+  if (closed) {
+    return;
+  }
+
+  states = catalog.chains.map(resetState);
+  prepareNotes();
+
+  for (const [id, entries] of [['#performance', catalog.performances], ['#chain', catalog.chains]]) {
+    entries.forEach(item => $(id).add(new Option(item.name)));
+  }
+
+  const first = catalog.auditions[0]?.automation;
+
+  if (first) {
+    $('#performance').value = first.performance;
+    $('#chain').value = first.chain;
+    $('#tools').open = catalog.auditions.some(({automation}) =>
+      automation.stages.some(stage => stage.controls.some(lane => lane.points.length)));
+  }
+
+  $('#notice').hidden = true;
+  $('main').hidden = false;
+  $('#rate').textContent = catalog.rate / 1000 + ' kHz · stereo';
+  editor = createEditor({
+    catalog, request, performanceData, currentChain: () => catalog.chains[chainIndex()],
+    selectSource({performance, chain}) {
+      $('#performance').value = performance;
+      $('#chain').value = chain;
+    },
+    record() {
+      pause();
+      reference = false;
+      $('#ref').setAttribute('aria-pressed', false);
+      $('#time').style.color = 'var(--mint)';
+      editor.disarm();
+      rack();
+      lockTransport(true);
+      start(0, true);
+    },
+    replay() {
+      pause();
+      switchSource(false);
+      rack();
+      start(0);
+    },
+    choose() {
+      if (timeline !== timelines.get(performanceData().name)) {
+        drawRoll();
+      }
+
+      rack();
+      switchSource(false);
+    },
+    manual() {
+      pause();
+      switchSource(false);
+      rack();
+    },
+    fail: error => message(error, true),
+  });
+
+  editor.display();
+  level();
+  rack();
+  drawRoll();
+
+  window.onresize = drawRoll;
+  message('Chain ready');
+  animate();
+
+  playing.onclick = () => {
+    if (run) {
+      pause();
+
+      return;
+    }
+
+    start(sought || !$('#restart').checked ? cursor : 0);
+  };
+
+  $('#performance').onchange = () => {
+    $('#performance').blur();
+    editor.display();
+    seek(0);
+    rack();
+    drawRoll();
+  };
+
+  $('#chain').onchange = () => {
+    $('#chain').blur();
+    editor.display();
+    rack();
+    switchSource(false);
+  };
+
+  $('#ref').onclick = () => switchSource(!reference);
+  $('#mono').onclick = () => {
+    const mono = $('#mono').getAttribute('aria-pressed') !== 'true';
+    $('#mono').setAttribute('aria-pressed', mono);
+
+    if (master) {
+      master.channelCount = mono ? 1 : 2;
+    }
+  };
+
+  $('#level').oninput = level;
+  $('#match').onchange = () => {
+    if (run) {
+      run.gain.gain.setTargetAtTime(editor.trim(reference), context.currentTime, .01);
+    }
+  };
+  $('#rewind').onclick = () => seek(0);
+  $('#loop').onchange = () => {
+    if (run) {
+      start(currentFrame());
+    }
+  };
+  roll.onclick = event => seek(layout.frameAt(event.offsetX));
+
+  roll.onpointermove = event => {
+    if (event.pointerType === 'touch') {
+      return;
+    }
+
+    hover = {frame: layout.frameAt(event.offsetX), pitch: layout.pitchAt(event.offsetY)};
+    $('#hoverHead').hidden = false;
+    $('#hoverHead').style.left = layout.x(hover.frame) + 'px';
+  };
+
+  roll.onpointerleave = () => {
+    hover = undefined;
+    $('#hoverHead').hidden = true;
+  };
+
+  $('#restore').onclick = () => {
+    editor.disarm();
+    states[chainIndex()] = resetState(catalog.chains[chainIndex()]);
+    rack();
+    switchSource(false);
+  };
+
+  window.onkeydown = event => {
+    if (event.repeat || event.metaKey || event.altKey || event.ctrlKey || closed) {
+      return;
+    }
+
+    if (event.target.tagName === 'SELECT' || event.target.type === 'number') {
+      return;
+    }
+
+    if (event.key === ' ') {
+      event.preventDefault();
+      playing.click();
+    } else if (/^[1-9]$/.test(event.key)) {
+      editor.choose(Number(event.key) - 1);
+    } else if (event.key.toLowerCase() === 'm') {
+      $('#mono').click();
+    } else if (event.key.toLowerCase() === 'w') {
+      editor.nextBank();
+    } else if (event.key.toLowerCase() === 'r') {
+      $('#ref').click();
+    } else if (event.target === roll && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+      event.preventDefault();
+      const frame = currentFrame();
+      hover = undefined;
+      $('#hoverHead').hidden = true;
+
+      if (event.key === 'ArrowRight') {
+        seek(timeline.attacks.find(first => first > frame) ?? performanceData().frames - 1);
+
+        return;
+      }
+
+      seek(timeline.attacks.findLast(first => first < frame) ?? 0);
+    }
+  };
+}
+
+window.addEventListener('pagehide', pause);
+
+$('#close').onclick = async () => {
+  if (!confirm('Stop playback and shut down this local host for all tabs?')) {
+    return;
+  }
+
+  pause();
+  closed = true;
+  $('main').hidden = true;
+  $('#close').disabled = true;
+  $('#notice').hidden = false;
+  $('#notice').textContent = 'Shutting down…';
+
+  try {
+    await request({op: 'shutdown'});
+    $('#notice').textContent = 'Host stopped. You can close this tab.';
+  } catch (error) {
+    $('#notice').textContent = error.message;
+  }
+};
+
+init().catch(error => { $('#notice').textContent = error.message; });
+</script>
+</html>

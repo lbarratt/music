@@ -1,0 +1,82 @@
+{
+  "performances": [
+    { "name": "Others · Ghost", "performance": "others-ghost.json" },
+    { "name": "Others · Phrase", "performance": "others-phrase.json" },
+    { "name": "Others · Light", "performance": "others-light.json" },
+    { "name": "Bass · Pulse", "performance": "forward-unison.json" }
+  ],
+  "chains": [
+    {
+      "name": "Velocity + Micro + Soft top",
+      "stages": [
+        {
+          "bundle": "/Library/Audio/Plug-Ins/VST3/Serum2.vst3",
+          "preset": "../local/archie/poly/weight/Velocity.vstpreset"
+        },
+        {
+          "bundle": "/Library/Audio/Plug-Ins/VST3/FabFilter Micro.vst3",
+          "controls": [
+            { "parameter": "Frequency", "value": 0.78 },
+            { "parameter": "Peak", "value": 0.1 }
+          ]
+        },
+        {
+          "bundle": "/Library/Audio/Plug-Ins/VST3/FabFilter Pro-Q 4.vst3",
+          "settings": [
+            { "parameter": "Band 1 Used", "value": 1.0 },
+            { "parameter": "Band 1 Frequency", "value": 0.617216 },
+            { "parameter": "Band 1 Shape", "value": 0.3333333333333333 },
+            { "parameter": "Band 1 Gain", "value": 0.45 },
+            { "parameter": "Band 1 Enabled", "value": 0.0 }
+          ],
+          "automation": [
+            {
+              "performance": "Others · Ghost",
+              "parameter": "Band 1 Enabled",
+              "points": [
+                { "tick": 3922, "value": 1.0, "cue": "Attack 2" },
+                { "tick": 4405, "value": 0.0 },
+                { "tick": 4880, "value": 1.0, "cue": "Attack 3" },
+                { "tick": 5364, "value": 0.0 },
+                { "tick": 19284, "value": 1.0, "cue": "Attack 9" },
+                { "tick": 19767, "value": 0.0 },
+                { "tick": 20237, "value": 1.0, "cue": "Attack 10" },
+                { "tick": 20724, "value": 0.0 }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Serum Velocity + Micro",
+      "stages": [
+        {
+          "bundle": "/Library/Audio/Plug-Ins/VST3/Serum2.vst3",
+          "preset": "../local/archie/poly/weight/Velocity.vstpreset"
+        },
+        {
+          "bundle": "/Library/Audio/Plug-Ins/VST3/FabFilter Micro.vst3",
+          "controls": [
+            { "parameter": "Frequency", "value": 0.78 },
+            { "parameter": "Peak", "value": 0.1 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Forward Unison + Micro",
+      "stages": [
+        {
+          "bundle": "/Library/Audio/Plug-Ins/VST3/Serum2.vst3",
+          "preset": "../local/archie/light18/contrast/unison-12-70/patch.vstpreset",
+          "controls": [{ "parameter": "A Fine" }, { "parameter": "B Fine" }]
+        },
+        {
+          "bundle": "/Library/Audio/Plug-Ins/VST3/FabFilter Micro.vst3",
+          "controls": [{ "parameter": "Frequency", "value": 0.69 }]
+        }
+      ]
+    }
+  ]
+}

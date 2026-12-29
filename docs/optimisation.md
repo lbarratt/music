@@ -36,3 +36,30 @@ The starting patch must repeat across instances. Both baseline and winner must r
 ## Reuse in Rust
 
 [Search::minimise](../crates/optimise/src/lib.rs) accepts bounded axes and a callback from trial index and point to a finite loss. It has no MIDI, host or filesystem dependency. [Target::score](../crates/timbre/src/fit.rs) caches the reference for repeated evaluations. The [VST3 workflow](../crates/live/src/optimise.rs) accepts a typed Config or a file and composes the two libraries with performance loading, rendering, logging and recall. Put instrument-specific values in the search file.
+
+## Fit a recorded lane
+
+Start with a [saved take](bridge.md#record-edit-and-replay), its original chain manifest and a search file. For [the Others experiment](memories/others-micro.md) use the Ghost performance and the original 14-point take. Supply a fresh output path.
+
+```sh
+rack=performances/archie-chains.json
+out=local/bridge/new-micro-fit
+bazel run -c opt //:music -- synth optimise-automation "$rack" \
+  local/bridge/takes/take-0001.automation.json searches/others-micro.json "$out"
+
+bazel run -c opt //:music -- synth bridge "$rack" --takes local/bridge/takes \
+  --audition "Recorded=$out/recorded/automation.json" \
+  --audition "Lifted=$out/shift/automation.json" \
+  --audition "Fixed=$out/constant/automation.json" \
+  --audition "Fitted=$out/independent/automation.json"
+```
+
+The [configuration](../searches/others-micro.json) selects one active continuous control by exact stage and control names. The selection must be unique. Set normalized bounds covering both the initial value and every recorded point. Each evaluation opens a fresh rack and renders the full performance. The same mid-signal scorer and weight definitions apply. This workflow fits all frames with no held-out region.
+
+The [envelope library](../crates/optimise/src/envelope.rs) uses the bounded search above three times. Each model has its own evaluation budget. The callback receives the model, a zero-based trial number and the absolute control values. Time coordinates stay in the caller.
+
+1. **Shift** starts at the recorded lane. Translate the initial and subsequent values together. Stop at the first bound to preserve their offsets. If both bounds are already touched, only evaluate the seed.
+2. **Constant** begins at the recorded initial setting and searches one value with all events removed from the chosen lane. Use it to check what movement contributes.
+3. **Independent** starts from the best shift. Fit the initial value and then each point in time order. All frames stay fixed. A budget smaller than a full sweep may leave the final points unchanged. There is no smoothing penalty. Check brief excursions by ear.
+
+The [workflow](../crates/live/src/automation_fit.rs) keeps all other controls, MIDI, stage states and scheduled events fixed. It writes the settings, JSONL trial log and comparison report. The recording and each model winner have separate folders containing editable automation, unscaled stereo audio and stage snapshots. Each is rendered again and recalled from snapshots. Both checks require at most 0.000001 peak sample error. Reopen any candidate with [the player](bridge.md#compare-named-takes) or pass its automation file to `synth chain --automation` with the same manifest and input files.

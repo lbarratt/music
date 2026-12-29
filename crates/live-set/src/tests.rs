@@ -171,3 +171,102 @@ fn verified_gzip_copy_never_overwrites_input_or_output() {
     assert!(LiveSet::read(&source[..source.len() - 1]).is_err());
     assert!(LiveSet::read([&source[..], b"junk"].concat().as_slice()).is_err());
 }
+
+fn midi_fixture() -> String {
+    let sequencer = r#"<Freeze Value="false" /><DeviceChain>
+        <MainSequencer><ClipTimeable><ArrangerAutomation><Events>
+        <MidiClip Time="5"><CurrentStart Value="5"/><CurrentEnd Value="7"/>
+        <Loop><LoopStart Value="0"/><StartRelative Value="0"/>
+        <LoopEnd Value="2"/><LoopOn Value="false"/></Loop>
+        <GrooveSettings><GrooveId Value="-1"/></GrooveSettings>
+        <Notes><KeyTracks/><PerNoteEventStore><EventLists/></PerNoteEventStore>
+        <NoteProbabilityGroups/><NoteIdGenerator><NextId Value="1"/></NoteIdGenerator>
+        </Notes></MidiClip></Events></ArrangerAutomation></ClipTimeable>
+        </MainSequencer><DeviceChain>"#;
+
+    fixture(&instance()).replacen("<DeviceChain><DeviceChain>", sequencer, 1)
+}
+
+fn midi_bytes() -> Vec<u8> {
+    let note = |pitch, start, velocity| music_clip::Note {
+        pitch,
+        start,
+        duration: 48,
+        velocity,
+    };
+
+    let clip = music_clip::Clip {
+        ppq: 96,
+        length: 192,
+        notes: vec![note(66, 24, 23), note(57, 24, 80), note(57, 72, 105)],
+    };
+
+    music_clip::encode(&clip, 120.0).unwrap()
+}
+
+#[test]
+fn midi_and_patch_keep_clip_placement_and_adjacent_strikes() {
+    let original = LiveSet::parse(midi_fixture()).unwrap();
+    let preset = original.with_state(0, PATCH).unwrap();
+    let edited = preset.with_midi(0, &midi_bytes()).unwrap();
+
+    assert_eq!(edited.devices()[0].state(), PATCH);
+    assert!(edited.xml.contains(r#"<MidiClip Time="5">"#));
+    assert!(edited.xml.contains(r#"<NextId Value="4" />"#));
+    assert!(original.xml.contains("<KeyTracks/>"));
+
+    let doc = roxmltree::Document::parse(&edited.xml).unwrap();
+
+    let rows = doc
+        .descendants()
+        .filter(|n| n.has_tag_name("MidiNoteEvent"))
+        .map(|n| {
+            let track = n.parent().unwrap().parent().unwrap();
+            let key = track
+                .children()
+                .find(|k| k.has_tag_name("MidiKey"))
+                .unwrap();
+            let attr = |field| n.attribute(field).unwrap();
+
+            (
+                key.attribute("Value").unwrap(),
+                attr("Time"),
+                attr("Duration"),
+                attr("Velocity"),
+                attr("NoteId"),
+            )
+        })
+        .collect::<Vec<_>>();
+
+    assert_eq!(
+        rows,
+        [
+            ("57", "0.25", "0.5", "80", "1"),
+            ("57", "0.75", "0.5", "105", "3"),
+            ("66", "0.25", "0.5", "23", "2"),
+        ]
+    );
+}
+
+#[test]
+fn refuse_ambiguous_or_incompatible_midi_destinations() {
+    for (from, to) in [
+        ("MidiTrack", "AudioTrack"),
+        ("<Freeze Value=\"false\"", "<Freeze Value=\"true\""),
+        ("<Events>", "<Events><MidiClip/>"),
+        ("CurrentEnd Value=\"7\"", "CurrentEnd Value=\"8\""),
+        ("LoopOn Value=\"false\"", "LoopOn Value=\"true\""),
+        ("StartRelative Value=\"0\"", "StartRelative Value=\"1\""),
+        ("GrooveId Value=\"-1\"", "GrooveId Value=\"1\""),
+        ("<EventLists/>", "<EventLists><EventList/></EventLists>"),
+        (
+            "<NoteProbabilityGroups/>",
+            "<NoteProbabilityGroups><Group/></NoteProbabilityGroups>",
+        ),
+    ] {
+        let xml = midi_fixture().replace(from, to);
+        let set = LiveSet::parse(xml).unwrap();
+
+        assert!(set.with_midi(0, &midi_bytes()).is_err(), "{to}");
+    }
+}

@@ -27,7 +27,7 @@ enum Command {
     #[command(subcommand)]
     Live(Live),
 
-    /// Convert notes-only MIDI and editable tick-based JSON.
+    /// Edit notes-only MIDI and compare aligned audio by note.
     #[command(subcommand)]
     Midi(cli::midi::Midi),
 
@@ -258,6 +258,8 @@ mod tests {
 
         parse("music synth export-serum source.vstpreset new.SerumPreset");
         parse("music synth optimise perf.json search.json out --load start.vstpreset");
+        parse("music synth optimise-automation rack.json take.json search.json out");
+        parse("music synth bridge rack.json --audition one=a.json --audition two=b.json");
         parse("music synth parameters perf.json --filter Fine --output summary.json");
         parse("music synth probe perf.json out --load light.vstpreset --filter 1001005");
     }
@@ -268,6 +270,9 @@ mod tests {
             "synth tables --performance perf.json",
             "synth batch perf.json output",
             "synth optimise perf.json search.json",
+            "synth optimise-automation rack.json take.json search.json",
+            "synth bridge rack.json --audition =oops",
+            "synth bridge rack.json --audition no-name",
             "experiment timbre --performance perf.json",
             "experiment timbre --performance perf.json --reference r.wav take.wav",
             "experiment pitch --key 30",

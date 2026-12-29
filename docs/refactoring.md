@@ -11,13 +11,16 @@ Use [the command guide](commands.md) for current workflows. This page records re
 | Move state between a Set, a preset and a host | [music_vst3](../crates/vst3/src/lib.rs) | Class identity and opaque VST3 streams |
 | Change Serum wavetables or oscillator routing | [music_offline](../crates/offline/src/patch.rs) | Version-specific Serum state, separate from the [AU host](../crates/offline/src/unit.rs) |
 | Stage or repeat a performance | [music_performance](../crates/performance/src/lib.rs) | Config-relative paths, Arrangement range, clip-relative schedule, shared rate, block size and preroll |
-| Read and write audio | [music_audio](../crates/audio/src/lib.rs) | PCM24 and float32 stereo WAV, mono conversion and little-endian raw PCM |
+| Read and write audio | [music_audio](../crates/audio/src/lib.rs) | `read_wav` returns native-rate PCM16, PCM24 or float32 audio as stereo frames, duplicating mono channels. `read_stereo` enforces stereo and an expected rate. Writers support PCM24, float32 and raw float32 |
+| Measure polyphonic voicing | [music_timbre::voicing](../crates/timbre/src/voicing.rs) | MIDI-timed windows, stereo power around harmonic and fixed frequencies, absolute and relative differences. The [CLI](commands.md#compare-audio-by-note) reads aligned WAVs and emits JSON |
 | Render a VST3 | [music_vst3_host](../crates/vst3-host/src/lib.rs) | macOS bundle, class selection, COM callbacks, events and snapshots. The [workflow](../crates/live/src/render.rs) owns I/O and comparison |
 | Inspect and edit VST3 parameters | [Controller metadata and edits](../crates/vst3-host/src/parameters.rs) and [processor queues](../crates/vst3-host/src/queue.rs) | The host owns IDs, normalized values, validation and delivery. The [probe workflow](../crates/live/src/probe.rs) selects test points and measures state and audio recall |
 | Decode MIDI or verify host timing | [music_clip](../crates/clip/src/lib.rs) and [beats](../crates/clip/src/beats.rs) | PPQ, note boundaries, velocities and readback |
 | Compare sound and refine trials | [music_timbre](../crates/timbre/src/lib.rs) and [search](../crates/timbre/src/search.rs) | Audio arrays, scores, trial history and proposed parameter values |
 | Compose the Archie workflow | [music_live](../crates/live/src/lib.rs) and [lab](../crates/live/src/lab.rs) | Project inputs, placement checks, shared Operator settings, capture and reports |
 | Talk to Live | [Node-API](../crates/addon/src/lib.rs) and [SDK bridge](../extension/src/extension.ts) | Rust owns the decoded performance. TypeScript handles SDK objects, transactions, callbacks, readback and restoration |
+
+The [serial VST3 host](../crates/vst3-host/src/chain.rs) accepts stage state and advances in blocks. [music_bridge](../crates/bridge/src/lib.rs) owns the trusted manifest, browser session and offline chain export. See [bridge checks](bridge.md#implementation-and-verification).
 
 Keep the Rust API usable with caller-provided inputs. Put a new knob in a reusable crate when it has a well-defined meaning outside the current experiment. Put references to selected takes, lab names and human listening choices in the workflow. A future desktop UI can call the same Rust types as the CLI.
 

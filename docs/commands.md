@@ -27,6 +27,54 @@ music live clip performances/others-poly.json --track "Poly Review"
 
 The first command creates a muted, unarmed MIDI track with Operator if absent. Existing tracks only get verified. Omit `--place` for read-only verification. Mismatched clips and duplicate track names fail. The host reads the performance's MIDI and start beat, checks the span and requires the lab tempo. Instrument presets are outside this command. Inspect the Set before retrying any failed write. The SDK can leave a partially created track.
 
+## Compare audio by note
+
+Use `midi compare` to check a candidate render against a stem at the note positions in a MIDI clip. Both WAVs must start at clip tick zero and have the same sample rate and frame count. Each can be mono or stereo PCM16, PCM24 or float32. Keep the pickup and any leading silence. Supply the tempo explicitly.
+
+```sh
+dir=local/archie/poly/weight
+music --json midi compare "$dir/Phrase.mid" "$dir/Others.wav" "$dir/Phrase.wav" \
+  --bpm 174 --window-ms 168 --harmonics 5 --band 2627:60 --band 220:10
+```
+
+The JSON report groups notes with matching windows. Each Hann window starts at note-on and ends at note-off or the window limit, whichever comes first. The default limit is 168 ms, with a maximum of 1,000 ms. Analysis averages channel powers. By default it measures only the fundamental. `--harmonics` includes the fundamental in its count and skips partials that would cross Nyquist. Each half-width is 2.4% of the partial frequency, rounded to whole Hz with a 12 Hz minimum. Repeat `--band` for fixed centres and half-widths in Hz.
+
+- `levels.delta_db` is candidate minus reference in that band. Positive means louder in the candidate.
+- `levels.reference_fold_db` and `levels.candidate_fold_db` measure the change for each input when the player sums to mono at half gain. Each compares power in (L + R) / 2 with average stereo power over the same bins. Zero means the sound survives unchanged, one silent channel gives about −3.01 dB, and complete cancellation reaches the −150 dB floor. A silent input returns null for that measurement. The same fields are available on `total`. To check the actual mono level, add the fold value to the corresponding stereo dBFS figure. A smaller loss can also result from reducing the stereo level.
+- `relative_db` subtracts the difference in total window level, so a uniform gain change cancels. It is null when either window is silent. Levels have a −150 dBFS floor.
+- `notes` describes the supplied MIDI. Keep that clip fixed to compare an omitted voice against the same time and pitch. Each note's `shared_harmonics` lists one-based partial numbers whose analysis bands overlap a harmonic of another MIDI note sounding during any part of the window. Even with `--harmonics 1`, an upper octave's fundamental is flagged against the lower note's second harmonic. The check uses MIDI tuning and note lifetimes. Unison, pitch modulation, releases and unrelated audio may still enter unflagged bands. See [Edge's low voices](memories/others-edge.md) and the [inner voice mute comparison](memories/others-weight.md).
+
+## Compare polyphonic attacks
+
+Use aligned 48 kHz stereo files with the same length as the performance reference. For the [Serum saw sweep](memories/others-saw.md) run
+
+```sh
+music --json experiment attacks performances/others-ghost.json --repeat-beats 16 \
+  local/archie/poly/saw/audition/Dry-*/chain.wav
+```
+
+The [Rust comparison](../crates/timbre/src/attacks.rs) counts simultaneous note starts once and measures a 4,096-frame Hann window beginning 12 ms after each start. Each of the first two repetitions must contain at least one onset and complete analysis windows. Later pickups are excluded. The report keeps `fit` and `validation` separate and leaves ranking weights to the experiment.
+
+- `spectrum` and `mono_spectrum` are mean Hellinger distances between normalized power spectra at 250 Hz–12 kHz before and after mono fold-down.
+- `band_mae_db` measures the mean absolute error in relative band energy. The edges in Hz are 250, 500, 1000, 2000, 4000, 8000 and 12000.
+- `width_mae_db` measures the mean absolute error in the 500 Hz–6 kHz side/mid ratio per attack. The reported mean `side_mid_db` can match even when individual attacks differ.
+- `early_mono_spectrum` and `early_width_mae_db` cover the first 25 ms at 500 Hz–6 kHz. `mid_hit_db` compares mid power in that window to the average mid power in two equal Hann windows starting 50 and 70 ms after onset. `mid_hit_mae_db` compares the resulting contrast against the reference per onset.
+
+Use `--presets` with a performance that specifies a VST3 instrument to render and score snapshots in memory. For example, to repeat the [Twin experiment](memories/others-tables.md) on A and compare two positions
+
+```sh
+base=local/archie/poly/saw
+music synth bank "$base/audition/Twin.vstpreset" local/new-bank --oscillator A --steps 9
+music --json experiment attacks "$base/run.json" --repeat-beats 16 --presets \
+  local/new-bank/005-0.vstpreset local/new-bank/005-1.vstpreset
+```
+
+With `--oscillator A`, `B` or `C`, `synth bank` preserves the supplied Serum 2.1.5 patch and changes the chosen file-backed table and position. Start from an enabled voice. The first number indexes `tables.json` from zero. Divide the second number by steps minus one to get normalized position. Use 2–256 steps. Omitting the oscillator keeps the original nine-position fixed-phase init A workflow.
+
+## Native VST3 chains
+
+Use the [browser player and offline render guide](bridge.md) to audition or export a serial chain. Run `music synth bridge performances/archie-chains.json --takes local/bridge/takes` for a session, or `music synth chain performances/archie-chains.json local/new-chain` for a WAV and stage snapshots. Append `--automation local/bridge/takes/take-0001.automation.json` to the render command to [replay a recorded take](bridge.md#record-edit-and-replay).
+
 ## Running Live and Max
 
 For [Light +18](memories/performance-replay.md), open the stopped lab audition Set and follow the [Beta host setup](memories/live-beta.md). Use `music live serum-list` for the parameter inventory, `music live serum-reference` for the original bass or `music live serum-patch` for Serum. The last two change the bass track activators in the open Set. They leave the transport stopped. The current Serum template exposed only Device On.
@@ -67,7 +115,7 @@ Use `music operator waves` in the capture Set to [sweep Operator saws with A hel
 
 Use `music synth export-serum input.vstpreset "New patch.SerumPreset"` for [native Serum 2.1.5 export](performances.md#export-a-native-serum-preset) from a saved VST3 state.
 
-Use `music synth optimise performances/light18.json searches/light18-balanced.json NEW_DIR` for a [bounded VST3 parameter search](optimisation.md).
+Use `music synth optimise performances/light18.json searches/light18-balanced.json NEW_DIR` for a [bounded VST3 parameter search](optimisation.md). Use `music synth optimise-automation MANIFEST TAKE SEARCH NEW_DIR` to [fit a recorded lane and audition it against a constant control](optimisation.md#fit-a-recorded-lane).
 
 Use `music synth parameters performances/light18.json --filter "B Uni"` to read Serum directly. Use `music synth probe performances/light18.json NEW_DIR --filter Fine` to measure each matching control independently. Use `music synth render performances/light18.json NEW_DIR --set "B Uni Blend=0.5"` to keep an edited preset and WAV. See [VST3 controls](performances.md#inspect-and-edit-vst3-controls) and [Light +18 results](memories/serum/vst3-parameters.md).
 

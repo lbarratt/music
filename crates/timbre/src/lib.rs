@@ -1,5 +1,7 @@
-//! Compare bass patches played from the same monophonic MIDI, at 48 kHz.
+//! Compare aligned performances. Use voicing for polyphonic native-rate audio.
+//! The bass analysis below expects monophonic MIDI at 48 kHz.
 //! Inputs start on the same Arrangement beat. No time shifting or retuning.
+pub mod attacks;
 pub mod curves;
 pub mod fit;
 pub mod layer;
@@ -8,6 +10,7 @@ pub mod pitch;
 pub mod search;
 pub mod shaping;
 pub mod sub;
+pub mod voicing;
 
 use music_clip::Clip;
 use rustfft::{FftPlanner, num_complex::Complex};

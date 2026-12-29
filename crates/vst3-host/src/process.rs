@@ -83,7 +83,7 @@ struct Buses {
 }
 
 impl Buses {
-    fn new(component: &ComPtr<IComponent>, direction: i32) -> io::Result<Self> {
+    fn new(component: &ComPtr<IComponent>, direction: i32, active: bool) -> io::Result<Self> {
         let count = unsafe { component.getBusCount(AUDIO, direction) };
 
         if !(0..=64).contains(&count) {
@@ -104,7 +104,7 @@ impl Buses {
                 return Err(io::Error::other("Unsupported channel count"));
             }
 
-            let main = direction == OUTPUT && index == 0;
+            let main = active && index == 0;
 
             check(
                 unsafe { component.activateBus(AUDIO, direction, index, main.into()) },
@@ -161,150 +161,408 @@ pub(super) fn schedule(
         .collect()
 }
 
-pub fn render(
-    component: &ComPtr<IComponent>,
-    phrase: &Phrase,
-    changes: &[Change],
-    schedule: &[(usize, Change)],
-) -> io::Result<(Vec<[f32; 2]>, usize)> {
-    let processor = component
-        .cast::<IAudioProcessor>()
-        .ok_or_else(|| io::Error::other("No VST3 processor"))?;
+/// Activation is paired with shutdown even when opening a later slot fails.
+pub(super) struct Active {
+    component: ComPtr<IComponent>,
+    processor: ComPtr<IAudioProcessor>,
+    inputs: Buses,
+    outputs: Buses,
+    latency: usize,
+    automation: timeline::Automation,
+    delay: usize,
+    stereo: Box<[[f32; BLOCK]; 2]>,
+}
 
-    let mut setup = ProcessSetup {
-        processMode: ProcessModes_::kRealtime as i32,
-        symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
-        maxSamplesPerBlock: BLOCK as i32,
-        sampleRate: f64::from(RATE),
-    };
-
-    let mut inputs = Buses::new(component, INPUT)?;
-    let mut outputs = Buses::new(component, OUTPUT)?;
-
-    if outputs.samples.first().map(Vec::len) != Some(2)
-        || unsafe { component.getBusCount(MIDI, INPUT) } < 1
-    {
-        return Err(io::Error::other(
-            "Expected a stereo VST3 instrument accepting notes",
-        ));
+impl Drop for Active {
+    fn drop(&mut self) {
+        unsafe {
+            self.processor.setProcessing(0);
+            self.component.setActive(0);
+        }
     }
+}
 
-    unsafe {
+impl Active {
+    pub(super) fn new(
+        component: &ComPtr<IComponent>,
+        effect: bool,
+        edits: &[Applied],
+    ) -> io::Result<Self> {
+        let processor = component
+            .cast::<IAudioProcessor>()
+            .ok_or_else(|| io::Error::other("No VST3 processor"))?;
+
+        let mut setup = ProcessSetup {
+            processMode: ProcessModes_::kRealtime as i32,
+            symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
+            maxSamplesPerBlock: BLOCK as i32,
+            sampleRate: f64::from(RATE),
+        };
+
+        let inputs = Buses::new(component, INPUT, effect)?;
+        let outputs = Buses::new(component, OUTPUT, true)?;
+
+        if outputs.samples.first().map(Vec::len) != Some(2) {
+            return Err(io::Error::other("Expected a stereo main output"));
+        }
+
+        if effect {
+            if inputs.samples.first().map(Vec::len) != Some(2) {
+                return Err(io::Error::other(
+                    "Expected a stereo main input on the effect",
+                ));
+            }
+        } else {
+            if unsafe { component.getBusCount(MIDI, INPUT) } < 1 {
+                return Err(io::Error::other("Expected an instrument accepting notes"));
+            }
+
+            check(
+                unsafe { component.activateBus(MIDI, INPUT, 0, 1) },
+                "activate note bus",
+            )?;
+        }
+
+        unsafe {
+            check(processor.setupProcessing(&mut setup), "setupProcessing")?;
+            check(component.setActive(1), "setActive")?;
+        }
+
+        let mut active = Self {
+            component: component.clone(),
+            processor,
+            inputs,
+            outputs,
+            latency: 0,
+            automation: timeline::Automation::default(),
+            delay: PREROLL,
+            stereo: Box::new([[0.0; BLOCK]; 2]),
+        };
+
+        for edit in edits {
+            active.automation.insert(
+                0,
+                Change {
+                    id: edit.id,
+                    normalized: edit.requested,
+                },
+            );
+        }
+
         check(
-            component.activateBus(MIDI, INPUT, 0, 1),
-            "activate note bus",
+            unsafe { active.processor.setProcessing(1) },
+            "setProcessing",
         )?;
 
-        check(processor.setupProcessing(&mut setup), "setupProcessing")?;
-        check(component.setActive(1), "setActive")?;
+        active.latency = unsafe { active.processor.getLatencySamples() } as usize;
+
+        Ok(active)
     }
 
-    let result = (|| {
-        check(unsafe { processor.setProcessing(1) }, "setProcessing")?;
+    // Split only this stage. An unrelated change downstream must not
+    // alter the block sizes seen by the instrument or earlier effects.
+    fn process(
+        &mut self,
+        first: usize,
+        bpm: f64,
+        input: Option<&[[f32; BLOCK]; 2]>,
+        mut notes: Option<&mut timeline::Notes>,
+        looping: bool,
+    ) -> io::Result<()> {
+        let mut start = first;
+        let beats_per_sample = bpm / (60.0 * f64::from(RATE));
 
-        let latency = unsafe { processor.getLatencySamples() } as usize;
+        while start < first + BLOCK {
+            let (changes, end) = self.automation.segment(start, first + BLOCK);
+            let offset = start - first;
+            let count = end - start;
 
-        if latency > RATE as usize * 10 {
-            return Err(io::Error::other("Excessive VST3 latency"));
-        }
-
-        let mut pending = schedule.iter().peekable();
-        let mut input_pointers = inputs.pointers();
-        let mut audio = Vec::with_capacity(phrase.frames);
-        let mut notes = phrase.events.iter().copied().peekable();
-        let beats_per_sample = phrase.bpm / (60.0 * setup.sampleRate);
-
-        let start = PREROLL + latency;
-        let end = start + phrase.frames;
-
-        for first in (0..=end).step_by(BLOCK) {
-            let automation = if first == 0 {
-                queue::input(changes)
-            } else if let Some((_, change)) = pending.next_if(|(at, _)| first == PREROLL + at) {
-                queue::input(std::slice::from_ref(change))
-            } else {
-                None
-            };
-
-            let mut events = Vec::new();
-
-            while let Some(&(frame, status, key, velocity)) = notes.peek() {
-                let at = frame + PREROLL;
-
-                if at >= first + BLOCK {
-                    break;
+            if let Some(input) = input {
+                for (dst, src) in self.inputs.samples[0].iter_mut().zip(input) {
+                    dst[..count].copy_from_slice(&src[offset..offset + count]);
                 }
-
-                events.push(event(
-                    at - first,
-                    status,
-                    key,
-                    velocity,
-                    frame as f64 * beats_per_sample,
-                ));
-                notes.next();
             }
 
-            let events = ComWrapper::new(Events(events))
-                .to_com_ptr::<IEventList>()
-                .unwrap();
+            let events = notes.as_deref_mut().map(|notes| {
+                let messages = notes
+                    .before(end, looping)
+                    .map(|(at, status, key, velocity)| {
+                        event(
+                            at - start,
+                            status,
+                            key,
+                            velocity,
+                            (at - PREROLL) as f64 * beats_per_sample,
+                        )
+                    })
+                    .collect();
 
-            let mut ins = buffers(&mut input_pointers, true);
-            outputs.samples[0].fill([0.0; BLOCK]);
+                ComWrapper::new(Events(messages))
+                    .to_com_ptr::<IEventList>()
+                    .unwrap()
+            });
 
-            let mut output_pointers = outputs.pointers();
-            let mut outs = buffers(&mut output_pointers, false);
+            self.segment(
+                start as i64 - self.delay as i64,
+                bpm,
+                offset..offset + count,
+                events.as_ref(),
+                &changes,
+            )?;
 
-            // Unadvertised fields are plain zero-valued timing metadata.
-            let mut context = ProcessContext {
-                state: kPlaying | kTempoValid | kProjectTimeMusicValid | kTimeSigValid,
-                sampleRate: setup.sampleRate,
-                projectTimeSamples: first as i64 - PREROLL as i64,
-                projectTimeMusic: (first as f64 - PREROLL as f64) * beats_per_sample,
-                tempo: phrase.bpm,
-                timeSigNumerator: 4,
-                timeSigDenominator: 4,
-                ..unsafe { std::mem::zeroed() }
-            };
+            start = end;
+        }
 
-            let mut data = ProcessData {
-                processMode: setup.processMode,
-                symbolicSampleSize: setup.symbolicSampleSize,
-                numSamples: BLOCK as i32,
-                numInputs: ins.len() as i32,
-                numOutputs: outs.len() as i32,
-                inputs: if ins.is_empty() {
-                    null_mut()
-                } else {
-                    ins.as_mut_ptr()
-                },
-                outputs: outs.as_mut_ptr(),
-                inputParameterChanges: automation.as_ref().map_or(null_mut(), ComPtr::as_ptr),
-                outputParameterChanges: null_mut(),
-                inputEvents: events.as_ptr(),
-                outputEvents: null_mut(),
-                processContext: &mut context,
-            };
+        Ok(())
+    }
 
-            check(unsafe { processor.process(&mut data) }, "process")?;
+    fn segment(
+        &mut self,
+        position: i64,
+        bpm: f64,
+        range: std::ops::Range<usize>,
+        events: Option<&ComPtr<IEventList>>,
+        changes: &[Change],
+    ) -> io::Result<()> {
+        let automation = queue::input(changes);
+        let mut input_pointers = self.inputs.pointers();
+        let mut ins = buffers(&mut input_pointers, true);
 
-            let stereo = &outputs.samples[0];
+        if events.is_none() {
+            ins[0].silenceFlags = 0;
+        }
 
-            for frame in first.max(start)..end.min(first + BLOCK) {
-                let i = frame - first;
-                audio.push([stereo[0][i], stereo[1][i]]);
+        self.outputs.samples[0].fill([0.0; BLOCK]);
+        let mut output_pointers = self.outputs.pointers();
+        let mut outs = buffers(&mut output_pointers, false);
+
+        // Unadvertised fields are plain zero-valued timing metadata.
+        let mut context = ProcessContext {
+            state: kPlaying | kTempoValid | kProjectTimeMusicValid | kTimeSigValid,
+            sampleRate: f64::from(RATE),
+            projectTimeSamples: position,
+            projectTimeMusic: position as f64 * (bpm / (60.0 * f64::from(RATE))),
+            tempo: bpm,
+            timeSigNumerator: 4,
+            timeSigDenominator: 4,
+            ..unsafe { std::mem::zeroed() }
+        };
+
+        let mut data = ProcessData {
+            processMode: ProcessModes_::kRealtime as i32,
+            symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
+            numSamples: range.len() as i32,
+            numInputs: ins.len() as i32,
+            numOutputs: outs.len() as i32,
+            inputs: if ins.is_empty() {
+                null_mut()
+            } else {
+                ins.as_mut_ptr()
+            },
+            outputs: outs.as_mut_ptr(),
+            inputParameterChanges: automation.as_ref().map_or(null_mut(), ComPtr::as_ptr),
+            outputParameterChanges: null_mut(),
+            inputEvents: events.map_or(null_mut(), ComPtr::as_ptr),
+            outputEvents: null_mut(),
+            processContext: &mut context,
+        };
+
+        check(unsafe { self.processor.process(&mut data) }, "process")?;
+
+        for (channel, samples) in self.outputs.samples[0].iter().enumerate() {
+            let output = &mut self.stereo[channel][range.clone()];
+
+            if outs[0].silenceFlags & (1 << channel) != 0 {
+                output.fill(0.0);
+
+                continue;
+            }
+
+            output.copy_from_slice(&samples[..range.len()]);
+
+            if output.iter().any(|v| !v.is_finite()) {
+                return Err(io::Error::other("Non-finite VST3 samples"));
             }
         }
 
-        Ok((audio, latency))
-    })();
+        Ok(())
+    }
+}
 
-    unsafe {
-        processor.setProcessing(0);
-        component.setActive(0);
+pub(super) struct Player {
+    stages: Vec<Active>,
+    notes: timeline::Notes,
+    bpm: f64,
+    first: usize,
+    frames: usize,
+    looping: bool,
+    pub(super) latency: usize,
+}
+
+fn block_range(first: usize, start: usize, end: usize) -> std::ops::Range<usize> {
+    start.saturating_sub(first).min(BLOCK)..end.saturating_sub(first).min(BLOCK)
+}
+
+impl Player {
+    pub(super) fn new(
+        phrase: &Phrase,
+        mut stages: Vec<Active>,
+        schedule: Vec<(usize, Change)>,
+    ) -> io::Result<Self> {
+        let notes = timeline::Notes::new(phrase)?;
+
+        let instrument = stages
+            .first_mut()
+            .ok_or_else(|| io::Error::other("Missing VST3 instrument"))?;
+
+        for (frame, change) in schedule {
+            instrument.automation.insert(PREROLL + frame, change);
+        }
+
+        let mut latency = 0;
+
+        for stage in &mut stages {
+            stage.delay = PREROLL + latency;
+            latency += stage.latency;
+
+            if latency > RATE as usize * 10 {
+                return Err(io::Error::other("Excessive VST3 latency"));
+            }
+        }
+
+        Ok(Self {
+            stages,
+            notes,
+            bpm: phrase.bpm,
+            first: 0,
+            frames: phrase.frames,
+            looping: false,
+            latency,
+        })
     }
 
-    result
+    pub(super) fn set_looping(&mut self, enabled: bool) -> io::Result<()> {
+        if self.first != 0 {
+            return Err(io::Error::other("Choose looping before processing"));
+        }
+
+        self.looping = enabled;
+
+        Ok(())
+    }
+
+    pub(super) fn next_frame(&self, stage: usize) -> io::Result<u64> {
+        let slot = self
+            .stages
+            .get(stage)
+            .ok_or_else(|| io::Error::other("Invalid VST3 stage index"))?;
+
+        let frame = self.first.saturating_sub(slot.delay);
+
+        Ok(if self.looping {
+            frame
+        } else {
+            frame.min(self.frames)
+        } as u64)
+    }
+
+    pub(super) fn automate(&mut self, stage: usize, frame: u64, change: Change) -> io::Result<()> {
+        let slot = self
+            .stages
+            .get_mut(stage)
+            .ok_or_else(|| io::Error::other("Invalid VST3 stage index"))?;
+
+        let length = (!self.looping).then_some(self.frames);
+        let at = timeline::host_frame(frame, slot.delay, self.first, length)?;
+
+        slot.automation.insert(at, change);
+
+        Ok(())
+    }
+
+    pub(super) fn preroll(&mut self) -> io::Result<()> {
+        if self.first != 0 {
+            return Err(io::Error::other("Initial state requires an unplayed chain"));
+        }
+
+        self.advance(PREROLL)?;
+
+        Ok(())
+    }
+
+    pub(super) fn next_block(&mut self) -> io::Result<Option<Vec<[f32; 2]>>> {
+        self.advance(usize::MAX)
+    }
+
+    fn advance(&mut self, limit: usize) -> io::Result<Option<Vec<[f32; 2]>>> {
+        let end = if self.looping {
+            i64::MAX as usize - BLOCK
+        } else {
+            PREROLL + self.latency + self.frames
+        };
+
+        while self.first <= end && self.first < limit {
+            let first = self.first;
+
+            // Leave the player exhausted if any processor fails mid-block.
+            self.first = end + 1;
+            let mut upstream = None;
+
+            for (index, stage) in self.stages.iter_mut().enumerate() {
+                let notes = (index == 0).then_some(&mut self.notes);
+
+                stage.process(first, self.bpm, upstream, notes, self.looping)?;
+
+                upstream = Some(&*stage.stereo);
+            }
+
+            self.first = first + BLOCK;
+            let range = block_range(first, PREROLL + self.latency, end);
+
+            if !range.is_empty() {
+                let stereo = upstream.unwrap();
+                let frames = range.map(|i| [stereo[0][i], stereo[1][i]]).collect();
+
+                return Ok(Some(frames));
+            }
+        }
+
+        Ok(None)
+    }
+}
+
+pub(super) fn render(
+    component: &ComPtr<IComponent>,
+    phrase: &Phrase,
+    edits: &[Applied],
+    schedule: Vec<(usize, Change)>,
+) -> io::Result<(Vec<[f32; 2]>, usize)> {
+    let synth = Active::new(component, false, edits)?;
+    let mut player = Player::new(phrase, vec![synth], schedule)?;
+    let mut audio = Vec::with_capacity(phrase.frames);
+
+    while let Some(block) = player.next_block()? {
+        audio.extend(block);
+    }
+
+    Ok((audio, player.latency))
+}
+
+#[test]
+fn block_edges_compensate_combined_latency() {
+    for latency in [0, 1, BLOCK - 1, BLOCK + 37, BLOCK * 8] {
+        for frames in [1, BLOCK, BLOCK + 1, BLOCK * 3 - 7] {
+            let start = PREROLL + latency;
+            let end = start + frames;
+
+            let actual: Vec<_> = (0..=end)
+                .step_by(BLOCK)
+                .flat_map(|first| block_range(first, start, end).map(move |i| first + i))
+                .collect();
+
+            assert_eq!(actual, (start..end).collect::<Vec<_>>());
+        }
+    }
 }
 
 #[test]

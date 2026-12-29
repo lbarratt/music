@@ -1,2 +1,5 @@
 local
 extension/node_modules
+node_modules
+packages/player-client/node_modules
+packages/player-client/dist

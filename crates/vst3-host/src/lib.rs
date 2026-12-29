@@ -1,12 +1,15 @@
-//! Headless, main-thread macOS VST3 instrument hosting for trusted bundles.
-//! One stereo main output, one note bus, static edits and stepped probes.
+//! Main-thread macOS VST3 hosting for trusted instruments and stereo effects.
+//! Static edits, stepped probes and incremental serial processing.
+mod chain;
 mod messages;
 mod module;
 mod parameters;
 mod process;
 mod queue;
 mod stream;
+mod timeline;
 
+pub use chain::{Chain, Stage};
 pub use parameters::{Applied, Change, Inventory, Parameter};
 
 use music_performance::{BLOCK, Phrase, RATE};
@@ -359,15 +362,8 @@ impl Instrument {
         let (info, synth) = self.load(preset)?;
         let changes = synth.apply(edits)?;
 
-        let points: Vec<_> = changes
-            .iter()
-            .map(|edit| Change {
-                id: edit.id,
-                normalized: edit.requested,
-            })
-            .collect();
+        let (audio, latency) = process::render(&synth.component, phrase, &changes, Vec::new())?;
 
-        let (audio, latency) = process::render(&synth.component, phrase, &points, &[])?;
         let preset = synth.snapshot(id(info.cid))?;
 
         Ok(Render {
@@ -399,7 +395,7 @@ impl Instrument {
 
         let schedule = process::schedule(phrase.frames, parameter, points)?;
 
-        let (audio, latency) = process::render(&synth.component, phrase, &[], &schedule)?;
+        let (audio, latency) = process::render(&synth.component, phrase, &[], schedule)?;
 
         Ok(Probe {
             name: text(&info.name),

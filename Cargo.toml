@@ -2,6 +2,7 @@
 members = [
     "crates/addon",
     "crates/audio",
+    "crates/bridge",
     "crates/clip",
     "crates/live",
     "crates/live-set",
@@ -30,3 +31,13 @@ napi-derive = { version = "3", default-features = false }
 rustfft = "6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+connectrpc = { version = "0.10.0", default-features = false, features = ["server", "websocket"] }
+tokio = { version = "1", features = ["rt", "net", "time", "sync"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+futures = "0.3"
+bytes = "1"
+tower-service = "0.3"
+prost = "0.14"
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

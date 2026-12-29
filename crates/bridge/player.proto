@@ -1,0 +1,167 @@
+syntax = "proto3";
+package music.v1;
+
+// Exactly one reply for each command, in request order. Only catalog indexes
+// cross the socket. The host resolves bundle paths, presets and parameter IDs.
+service Player {
+  rpc Exchange(stream Request) returns (stream Reply);
+}
+
+message Request {
+  oneof command {
+    Empty catalog = 1;
+    Start start = 2;
+    Automate automate = 3;
+    Session pull = 4;
+    Session stop = 5;
+    Empty shutdown = 6;
+    Automation save = 8;
+  }
+}
+
+message Empty {}
+
+message Session {
+  uint64 session = 1;
+}
+
+message Start {
+  uint32 performance = 1;
+  uint32 chain = 2;
+  repeated bool bypass = 3;
+  repeated Values values = 4;
+  bool reference = 5;
+  uint64 offset = 6;
+  bool looping = 7;
+  bool record = 8;
+  Automation automation = 9;
+}
+
+message Values {
+  repeated double values = 1;
+}
+
+message Automate {
+  uint64 session = 1;
+  uint32 stage = 2;
+  uint32 control = 3;
+  double value = 4;
+  // Omit for live control. An explicit zero schedules the first frame.
+  optional uint64 frame = 5;
+}
+
+message Reply {
+  oneof result {
+    Catalog catalog = 1;
+    Started started = 2;
+    Applied applied = 3;
+    // Interleaved stereo f32le. An empty packet indicates the end of audio.
+    bytes audio = 4;
+    Stopped stopped = 5;
+    Empty shutdown = 6;
+    // A command failure leaves the exchange available for subsequent calls.
+    string error = 7;
+    Saved saved = 8;
+  }
+}
+
+message Started {
+  uint64 session = 1;
+  uint64 frames = 2;
+  uint64 latency = 3;
+}
+
+message Applied {
+  uint64 frame = 1;
+  double value = 2;
+}
+
+message Catalog {
+  uint32 rate = 1;
+  repeated Performance performances = 2;
+  repeated Chain chains = 3;
+  bool saving = 4;
+  repeated Audition auditions = 5;
+}
+
+message Audition {
+  string name = 1;
+  Automation automation = 2;
+  // Linear monitor trims for the original take, never applied to exported PCM.
+  double gain = 3;
+  double reference_gain = 4;
+}
+
+message Performance {
+  string name = 1;
+  uint64 frames = 2;
+  double bpm = 3;
+  uint32 ppq = 4;
+  repeated Note notes = 5;
+  // Zero-based quarter notes from the start of the Arrangement.
+  double start_beat = 6;
+}
+
+message Note {
+  uint32 pitch = 1;
+  uint32 velocity = 2;
+  uint32 start = 3;
+  uint32 duration = 4;
+}
+
+message Chain {
+  string name = 1;
+  repeated Stage stages = 2;
+}
+
+message Stage {
+  string name = 1;
+  repeated Control controls = 2;
+  repeated Cue cues = 3;
+}
+
+message Cue {
+  string performance = 1;
+  string name = 2;
+  uint64 frame = 3;
+}
+
+message Control {
+  string name = 1;
+  double value = 2;
+}
+
+message Stopped {
+  Automation recording = 1;
+}
+
+message Saved {
+  string name = 1;
+}
+
+message Automation {
+  uint32 version = 1;
+  string performance = 2;
+  string chain = 3;
+  uint32 rate = 4;
+  uint64 frames = 5;
+  repeated RecordedStage stages = 6;
+}
+
+message RecordedStage {
+  string name = 1;
+  bool bypass = 2;
+  repeated Lane controls = 3;
+}
+
+message Lane {
+  string name = 1;
+  uint32 id = 2;
+  double initial = 3;
+  repeated Point points = 4;
+}
+
+message Point {
+  uint64 frame = 1;
+  double value = 2;
+}

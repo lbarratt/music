@@ -1,5 +1,6 @@
 //! Run one Archie Lab command through Ableton's developer host on macOS.
 pub mod audition;
+pub mod automation_fit;
 pub mod capture;
 pub mod comparison;
 pub mod lab;

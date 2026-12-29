@@ -144,13 +144,64 @@ fn parse_edit(input: &str) -> Result<(String, f64), String> {
     Ok((selector.trim().into(), value))
 }
 
+fn audition_file(input: &str) -> Result<(String, PathBuf), String> {
+    let (name, file) = input.split_once('=').ok_or("Expected NAME=PATH")?;
+
+    if name.trim().is_empty() || file.is_empty() {
+        return Err("Expected a nonempty audition name and path".into());
+    }
+
+    Ok((name.trim().into(), PathBuf::from(file)))
+}
+
 #[derive(Subcommand)]
 pub enum Synth {
+    /// Serve a local browser player for the performances and chains in a trusted manifest.
+    Bridge {
+        manifest: PathBuf,
+
+        /// Allow new numbered automation files in this directory.
+        #[arg(long)]
+        takes: Option<PathBuf>,
+
+        /// Preload named takes for RMS-matched comparison across chains and aligned MIDI performances.
+        #[arg(long, value_name = "NAME=PATH", value_parser = audition_file)]
+        audition: Vec<(String, PathBuf)>,
+    },
+
+    /// Render a trusted serial VST3 chain, snapshot each stage and verify recall.
+    Chain {
+        manifest: PathBuf,
+        output: PathBuf,
+
+        /// Replay a saved take using its named chain and performance.
+        #[arg(long, conflicts_with_all=["performance","chain"])]
+        automation: Option<PathBuf>,
+
+        /// Zero-based performance index.
+        #[arg(long, default_value_t = 0)]
+        performance: usize,
+
+        /// Zero-based chain index.
+        #[arg(long, default_value_t = 0)]
+        chain: usize,
+    },
+
     /// Export a Serum 2.1.5 VST3 snapshot to a new native .SerumPreset file.
     ExportSerum {
         source: PathBuf,
 
         /// The filename without its extension becomes the displayed preset name.
+        output: PathBuf,
+    },
+
+    /// Fit one recorded control lane to its performance reference.
+    OptimiseAutomation {
+        manifest: PathBuf,
+        take: PathBuf,
+        config: PathBuf,
+
+        /// New directory for editable takes, WAVs and search results.
         output: PathBuf,
     },
 
@@ -254,8 +305,19 @@ pub enum Synth {
         donors: Vec<PathBuf>,
     },
 
-    /// Build oscillator A table variants from a trusted initial Serum 2 VST3 preset.
-    Bank { template: PathBuf, output: PathBuf },
+    /// Build factory table variants of a Serum 2 VST3 preset.
+    Bank {
+        template: PathBuf,
+        output: PathBuf,
+
+        /// Preserve the patch and vary this oscillator. Omit for the fixed-phase init A bank.
+        #[arg(long, value_parser = ["A", "B", "C"])]
+        oscillator: Option<String>,
+
+        /// Evenly spaced positions, including endpoints (2–256, default 9).
+        #[arg(long, requires = "oscillator", value_parser = clap::value_parser!(u16).range(2..=256))]
+        steps: Option<u16>,
+    },
 
     /// List installed Serum 2 factory tables by relative path.
     Tables {
@@ -322,8 +384,45 @@ impl Synth {
         };
 
         match self {
+            Self::Bridge {
+                manifest,
+                takes,
+                audition,
+            } => music_bridge::serve(&manifest, takes.as_deref(), &audition),
+
+            Self::Chain {
+                manifest,
+                output,
+                performance,
+                chain,
+                automation,
+            } => {
+                let catalog = music_bridge::chains::Catalog::load(&manifest)?;
+
+                if let Some(file) = automation {
+                    let doc = music_bridge::automation::Automation::read(&file)?;
+
+                    return catalog.render_document(&doc, &output);
+                }
+
+                catalog.render(performance, chain, &output)
+            }
+
             Self::ExportSerum { source, output } => {
                 music_live::serum::export(&workspace.join(source), &workspace.join(output))
+            }
+
+            Self::OptimiseAutomation {
+                manifest,
+                take,
+                config,
+                output,
+            } => {
+                let catalog = music_bridge::chains::Catalog::load(&workspace.join(manifest))?;
+                let seed = music_bridge::automation::Automation::read(&workspace.join(take))?;
+                let settings = serde_json::from_slice(&std::fs::read(workspace.join(config))?)?;
+
+                music_live::automation_fit::run(&catalog, &seed, &settings, &workspace.join(output))
             }
 
             Self::Optimise {
@@ -420,9 +519,17 @@ impl Synth {
                 donors,
             } => music_live::serum::layer_bank(workspace, &base, &output, &donors),
 
-            Self::Bank { template, output } => {
-                music_live::serum::bank(&workspace.join(template), &workspace.join(output))
-            }
+            Self::Bank {
+                template,
+                output,
+                oscillator,
+                steps,
+            } => music_live::serum::bank(
+                &workspace.join(template),
+                &workspace.join(output),
+                oscillator.map(|v| v.as_bytes()[0] - b'A'),
+                steps.unwrap_or(9),
+            ),
 
             Self::Tables {
                 verify,
@@ -473,6 +580,22 @@ impl Synth {
 
 #[derive(Subcommand)]
 pub enum Experiment {
+    /// Compare stereo chord attacks and mono fold-down at MIDI onsets.
+    Attacks {
+        performance: PathBuf,
+
+        /// Split at this beat, with equal-length fit and validation regions.
+        #[arg(long)]
+        repeat_beats: f64,
+
+        /// Render VST3 snapshots in memory with the configured instrument instead of reading WAVs.
+        #[arg(long)]
+        presets: bool,
+
+        #[arg(required = true)]
+        patches: Vec<PathBuf>,
+    },
+
     /// Fit a parallel upper voice over WarmDull and Loquelic from VST3 B renders.
     Layers {
         input: PathBuf,
@@ -576,6 +699,17 @@ pub enum Experiment {
 impl Experiment {
     pub fn run(self, workspace: &Path, json: bool) -> io::Result<Value> {
         match self {
+            Self::Attacks {
+                performance,
+                repeat_beats,
+                patches,
+                presets,
+            } => {
+                let run = Performance::load(&workspace.join(performance))?;
+
+                music_live::timbre::attacks(&run, repeat_beats, &patches, presets)
+            }
+
             Self::Layers {
                 input,
                 output,

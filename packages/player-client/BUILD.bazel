@@ -1,0 +1,32 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm//packages/player-client:typescript/package_json.bzl", typescript = "bin")
+
+npm_link_all_packages(name = "node_modules")
+
+typescript.tsc(
+    name = "build",
+    srcs = ["src/index.mts", "tsconfig.json"],
+    args = ["--project", "packages/player-client/tsconfig.json"],
+    outs = ["dist/index.mjs", "dist/index.d.mts"],
+)
+
+filegroup(
+    name = "client",
+    srcs = ["dist/index.mjs"],
+    visibility = ["//:__pkg__"],
+)
+
+js_library(
+    name = "player-client",
+    srcs = ["dist/index.mjs", "package.json"],
+    types = ["dist/index.d.mts"],
+    visibility = ["//visibility:public"],
+)
+
+js_test(
+    name = "exchange_test",
+    size = "small",
+    data = [":player-client"],
+    entry_point = "test/exchange.test.mjs",
+)

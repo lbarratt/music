@@ -2,7 +2,7 @@
 
 ## Current baseline
 
-For listening in context, open [Archie Short - Stems](../../../local/Archie%20Lab%20Project/Archie%20Short%20-%20Stems.als) in Live Beta. The 174 BPM loop runs from 66.3.1 to 74.4.1 (33 beats). Short covers only that phrase. Track 8 plays the unwarped WAV with the listening player's −0.14 dB clip trim alongside Vocals, Drums and Others. Deactivate 8 and activate 7 (Bass Archie) to compare the separated bass with the same backing. Keep 2 (full mix) and 3 (dry Serum) off for that comparison.
+For listening in context, open [Archie Short - Stems](../../../local/Archie%20Lab%20Project/Archie%20Short%20-%20Stems.als) in Live Beta. The 174 BPM loop runs from 66.3.1 to 74.4.1 (33 beats). Short covers only that phrase. The later [Ghost session](../others-inner.md#dry-live-set) saved Luke’s changes with dry track 3 active and 8 muted. To hear Short, mute 3 and enable 8. Track 8 plays the unwarped WAV with the listening player's −0.14 dB clip trim alongside Vocals, Drums and Others. Deactivate 8 and activate 7 (Bass Archie) to compare the separated bass with the same backing. Keep 2 (full mix) and 3 (dry Serum) off for that comparison.
 
 The copy came from the saved Light +18 Stems Set. Live opened it with Short selected at the loop start. The imported WAV and the VST3 state extracted from track 3 each matched their respective source files byte for byte. All 19 Pulse note events were preserved. The unsaved Light session was saved separately as [Archie Light +18 - Before Short](../../../local/Archie%20Lab%20Project/Archie%20Light%20+18%20-%20Before%20Short.als). The earlier Stems file is unchanged.
 

@@ -192,6 +192,27 @@ impl XferState {
         Ok(positions)
     }
 
+    fn set_position(&mut self, index: u8, position: f64) -> io::Result<()> {
+        if !(0.0..=1.0).contains(&position) {
+            return Err(invalid());
+        }
+
+        let params = field(self.oscillator(index)?, "plainParams")?
+            .as_map_mut()
+            .ok_or_else(invalid)?;
+
+        let key = "kParamTablePos";
+        let value = Value::Float(1.0 + 255.0 * position);
+
+        if let Some((_, old)) = params.iter_mut().find(|(k, _)| k.as_text() == Some(key)) {
+            *old = value;
+        } else {
+            params.push((key.into(), value));
+        }
+
+        Ok(())
+    }
+
     fn oscillator(&mut self, index: u8) -> io::Result<&mut Value> {
         if index > 2 {
             return Err(invalid());
@@ -303,6 +324,34 @@ pub struct BankEntry {
     pub positions: Vec<Vec<u8>>,
 }
 
+/// Substitute one file-backed oscillator, retaining phase, modulation and all
+/// other voices. Yield one table at a time to bound memory for dense scans.
+pub fn wavetable_bank(
+    template: &[u8],
+    oscillator: u8,
+    steps: u16,
+) -> io::Result<impl Iterator<Item = io::Result<BankEntry>> + '_> {
+    if oscillator > 2 || !(2..=256).contains(&steps) {
+        return Err(io::Error::other("Expected oscillator A–C and 2–256 steps"));
+    }
+
+    let (processor, controller) = vst_chunks(template)?;
+    let original = XferState::decode(processor)?;
+
+    Ok(factory_tables()?.into_iter().map(move |table| {
+        let mut state = original.clone();
+        state.choose_file(oscillator, &table)?;
+        let mut positions = Vec::new();
+
+        for step in 0..steps {
+            state.set_position(oscillator, f64::from(step) / f64::from(steps - 1))?;
+            positions.push(pack_vst(&state.clone().encode()?, controller));
+        }
+
+        Ok(BankEntry { table, positions })
+    }))
+}
+
 pub fn vst_bank(template: &[u8]) -> io::Result<Vec<BankEntry>> {
     let (processor, controller) = vst_chunks(template)?;
 
@@ -406,6 +455,31 @@ mod tests {
         );
 
         Patch(plist::Value::Dictionary(dict))
+    }
+
+    #[test]
+    fn updating_a_position_preserves_phase_and_the_other_voice() {
+        let init = fixture();
+        let mut patch = XferState::decode(init.chunk(PROCESSOR).unwrap()).unwrap();
+        let a = patch.oscillator(0).unwrap().clone();
+        *patch.oscillator(1).unwrap() =
+            cbor!({"plainParams" => {"kParamRandomPhase" => 40.0}}).unwrap();
+
+        patch.set_position(1, 0.).unwrap();
+        patch.set_position(1, 0.5).unwrap();
+        assert!(patch.set_position(1, f64::NAN).is_err());
+        assert_eq!(*patch.oscillator(0).unwrap(), a);
+
+        let params = field(patch.oscillator(1).unwrap(), "plainParams").unwrap();
+        assert_eq!(params.as_map().unwrap().len(), 2);
+        assert_eq!(
+            field(params, "kParamTablePos").unwrap().as_float(),
+            Some(128.5)
+        );
+        assert_eq!(
+            field(params, "kParamRandomPhase").unwrap().as_float(),
+            Some(40.)
+        );
     }
 
     #[test]
